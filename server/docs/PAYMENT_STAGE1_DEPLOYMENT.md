@@ -1,0 +1,47 @@
+# Payment Stage 1 deployment and migration
+
+## Scope
+
+Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It does not implement PaymentFulfillment workers, retry scheduling, manual-review operations, or a replacement for the existing payment fulfillment handlers.
+
+The checkout path now:
+
+- requires a caller-supplied idempotency key (\`Idempotency-Key\` header or \`requestId\` body field), 8–128 characters;
+- derives the amount and product details on the server;
+- persists a Payment record before calling Paystack;
+- sends a merchant-generated reference to Paystack;
+- reuses an existing initialized, pending checkout for an identical request;
+- rejects a reused request ID with different payment details;
+- never automatically re-initializes a record whose initialization outcome may be ambiguous.
+
+An ambiguous initialization returns a recovery response with the existing merchant reference. It must be reconciled by verification/manual handling; do not create a second Paystack initialization for that request.
+
+## Controlled database migration
+
+**Do not run this migration against production without an approved maintenance window and an explicit operator decision.** This repository change has not run a migration or contacted Paystack.
+
+1. Stop every application instance and process capable of creating or updating Payment records. Confirm Payment writers are quiesced.
+2. Set \`PAYMENT_WRITERS_QUIESCED=true\` only after that confirmation.
+3. From the \`server\` directory, run \`npm run migrate:payment-stage1\` with the intended \`MONGO_URI\`.
+4. Review the migration output and independently verify:
+   - the \`uniq_payment_request_user_type\` unique partial index;
+   - a unique single-field \`reference\` index;
+   - the Payment collection validator, including the request ID length and initialization status rules.
+5. Keep writers stopped until the operator has confirmed the validator and both indexes on the intended database.
+6. Deploy the application code. API listening is blocked until the database contract is verified read-only at startup.
+7. Resume Payment writers only after the operator explicitly authorizes it.
+
+The migration fails closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
+
+The validator is combined with any existing collection validator rather than replacing it. The migration is a database mutation; startup verification is read-only.
+
+## API request compatibility
+
+Both authenticated checkout endpoints now require an idempotency key. Existing clients that do not send one must be updated before this branch is deployed. A stable key must be reused for retries of the same logical checkout and a new key used for a new checkout. Do not generate a new key on each HTTP retry.
+
+## Safety boundary
+
+- No production database, Paystack request, deployment, or payment writer was operated as part of this branch work.
+- No automatic Paystack re-initialization is performed after a record may have reached Paystack.
+- A record left in \`attempting\` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
+- This Stage 1 change does not make the existing verification/webhook fulfillment effects fully idempotent. Those remain outside this implementation slice and must not be represented as solved by Stage 1.
