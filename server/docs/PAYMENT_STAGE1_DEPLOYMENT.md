@@ -16,6 +16,10 @@ The checkout path now:
 
 An ambiguous initialization returns a recovery response with the existing merchant reference. It must be reconciled by verification/manual handling; do not create a second Paystack initialization for that request.
 
+## Focused verification
+
+From the `server` directory, run `npm run test:payment-stage1` to exercise persistence ordering, idempotent reuse, conflicting request rejection, ambiguous-outcome handling, and recovery-state persistence using mocked Payment/Paystack boundaries. The GitHub Actions workflow also runs these tests and JavaScript syntax checks.
+
 ## Controlled database migration
 
 **Do not run this migration against production without an approved maintenance window and an explicit operator decision.** This repository change has not run a migration or contacted Paystack.
