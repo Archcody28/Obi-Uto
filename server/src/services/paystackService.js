@@ -1,21 +1,14 @@
 const axios =
   require("axios");
 
-async function initializePayment(
-  email,
-  amount,
-  metadata = {}
-) {
+async function initializePayment(email, amount, metadata = {}, reference) {
   const response =
     await axios.post(
       "https://api.paystack.co/transaction/initialize",
       {
         email,
 
-        amount:
-          amount * 100,
-
-        metadata,
+        amount: amount * 100,\n\n        metadata,\n\n        ...(reference ? { reference } : {}),
       },
       {
         headers: {
