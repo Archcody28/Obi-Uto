@@ -1,70 +1,38 @@
-const mongoose =
-  require("mongoose");
+const mongoose = require("mongoose");
 
-const schema =
-  new mongoose.Schema(
-    {
-      userId: {
-        type:
-          mongoose.Schema.Types.ObjectId,
-        ref: "User",
-      },
-
-      subscriptionId: {
-        type:
-          mongoose.Schema.Types.ObjectId,
-      },
-
-      amount: Number,
-
-      reference: {
-        type: String,
-        unique: true,
-      },
-
-      status: {
-        type: String,
-        enum: [
-          "pending",
-          "success",
-          "failed",
-        ],
-        default: "pending",
-      },
-
-      gateway: {
-        type: String,
-        default:
-          "paystack",
-      },
-
-      paymentType: {
-        type: String,
-        enum: [
-          "subscription",
-          "coins",
-        ],
-        default:
-          "subscription",
-      },
-
-      coinsPurchased: {
-        type: Number,
-        default: 0,
-      },
-
-      metadata: {
-        type: Object,
-        default: {},
-      },
+const schema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    subscriptionId: { type: mongoose.Schema.Types.ObjectId },
+    amount: Number,
+    reference: { type: String, unique: true },
+    requestId: { type: String, trim: true },
+    status: { type: String, enum: ["pending", "success", "failed"], default: "pending" },
+    initializationStatus: {
+      type: String,
+      enum: ["not_started", "attempting", "initialized", "uncertain", "rejected"],
+      default: "not_started",
     },
-    {
-      timestamps: true,
-    }
-  );
+    initializationAttemptedAt: Date,
+    initializedAt: Date,
+    initializationError: { type: String, maxlength: 500 },
+    authorizationUrl: String,
+    accessCode: String,
+    gateway: { type: String, default: "paystack" },
+    paymentType: { type: String, enum: ["subscription", "coins"], default: "subscription" },
+    coinsPurchased: { type: Number, default: 0 },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: true }
+);
 
-module.exports =
-  mongoose.model(
-    "Payment",
-    schema
-  );
+schema.index(
+  { requestId: 1, userId: 1, paymentType: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { requestId: { $type: "string" } },
+    name: "uniq_payment_request_user_type",
+  }
+);
+
+module.exports = mongoose.model("Payment", schema);
