@@ -69,6 +69,7 @@ export default function SubscriptionScreen() {
     verified,
     setVerified,
   ] = useState(false);
+  const [recoveryReference, setRecoveryReference] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -133,6 +134,7 @@ export default function SubscriptionScreen() {
     } catch (err: any) {
       console.log("subscription checkout failed", err?.message);
       if (err?.recoveryRequired && err?.reference) {
+        setRecoveryReference(err.reference);
         Alert.alert(
           "Payment needs confirmation",
           `The checkout request may have reached Paystack. Do not start another subscription checkout. Reference: ${err.reference}`,
@@ -169,6 +171,7 @@ export default function SubscriptionScreen() {
 
       // Only claim success after the server confirms the payment.
       setCheckoutUrl("");
+      setRecoveryReference(null);
       setVerified(true);
       await restoreAuth();
 
@@ -180,6 +183,7 @@ export default function SubscriptionScreen() {
       console.log("subscription verify failed", err?.message);
       setCheckoutUrl("");
       if (err?.recoveryRequired) {
+        setRecoveryReference(reference);
         Alert.alert(
           "Payment still pending",
           `Do not start another checkout. Keep this payment reference: ${reference}`
@@ -248,6 +252,23 @@ export default function SubscriptionScreen() {
             Your latest payment was verified. Premium
             access is active.
           </Text>
+        )}
+        {!!recoveryReference && (
+          <View style={{ marginTop: 12 }}>
+            <Text style={styles.statusNote}>
+              A payment is awaiting confirmation. Do not start another checkout.
+              Reference: {recoveryReference}
+            </Text>
+            <TouchableOpacity
+              style={styles.selectBtn}
+              disabled={verifying}
+              onPress={() => handleVerify(recoveryReference)}
+            >
+              <Text style={styles.selectText}>
+                {verifying ? "Checking payment..." : "Retry payment verification"}
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
