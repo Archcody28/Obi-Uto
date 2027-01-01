@@ -175,10 +175,16 @@ export default function CoinCheckoutScreen() {
             router.replace(
               "/coin-success"
             );
-          } catch (err) {
-            Alert.alert(
-              "Verification Failed"
-            );
+          } catch (err: any) {
+            if (err?.recoveryRequired) {
+              setCheckoutUrl("");
+              setRecoveryReference(reference);
+            } else {
+              Alert.alert(
+                "Payment not confirmed",
+                "Keep the payment reference and contact support before starting another purchase."
+              );
+            }
           } finally {
             verificationInProgress.current = false;
           }
