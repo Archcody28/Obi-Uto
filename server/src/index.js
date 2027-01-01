@@ -87,7 +87,7 @@ const recommendationV2Routes = require("./routes/recommendationV2Routes");
 const liveStreamRoutes = require("./routes/liveStreamRoutes");
 const path = require("path");
 seedGifts();
-connectDB();
+const databaseReady = connectDB();
 mediaServer.run();
 
 // CORS configuration - environment driven allowlist
@@ -314,14 +314,21 @@ const server =
 
 initializeSocket(server);
 
-server.listen(
-  PORT,
-  () => {
-    console.log(
-      `Server running on ${PORT}`
+databaseReady
+  .then(() => {
+    server.listen(
+      PORT,
+      () => {
+        console.log(
+          `Server running on ${PORT}`
+        );
+      }
     );
-  }
-);
+  })
+  .catch((error) => {
+    console.error("Server startup blocked by database verification:", error);
+    process.exit(1);
+  });
 
 // Graceful shutdown
 function shutdown(signal) {
