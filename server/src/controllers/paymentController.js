@@ -158,7 +158,8 @@ exports.verifyCheckout =
           reference,
         });
 
-      if (!payment) {
+      if (!payment || String(payment.userId) !== String(req.user.id)) {
+        // Do not disclose whether another account's payment reference exists.
         return res
           .status(404)
           .json({
