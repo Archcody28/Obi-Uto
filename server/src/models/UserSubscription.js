@@ -10,6 +10,11 @@ const schema =
         ref: "User",
       },
 
+      paymentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Payment",
+      },
+
       planId: {
         type:
           mongoose.Schema.Types.ObjectId,

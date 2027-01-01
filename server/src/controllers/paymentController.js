@@ -192,9 +192,10 @@ exports.verifyCheckout =
       const result = await fulfillPayment(payment);
       return res.json({ message: result.message, ...(result.wallet ? { wallet: result.wallet } : {}) });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err.message,
+      return res.status(503).json({
+        error: "Payment verification or fulfillment is not yet complete",
+        reference,
+        recoveryRequired: true,
       });
     }
   };

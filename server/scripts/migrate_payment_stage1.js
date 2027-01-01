@@ -164,6 +164,49 @@ async function migrate() {
       throw new Error("Payment Stage 1 required index verification failed.");
     }
 
+    // Stage 2 idempotency indexes. Each step is independently resumable:
+    // rerunning verifies an existing exact index instead of replacing it.
+    const subscriptionsInfo = await db.listCollections({ name: "usersubscriptions" }).next();
+    if (!subscriptionsInfo) await db.createCollection("usersubscriptions");
+    const subscriptions = db.collection("usersubscriptions");
+    const duplicateSubscriptionPayments = await subscriptions.aggregate([
+      { $match: { paymentId: { $exists: true, $ne: null } } },
+      { $group: { _id: "$paymentId", count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $limit: 10 },
+    ]).toArray();
+    if (duplicateSubscriptionPayments.length) {
+      throw new Error("Duplicate subscription paymentId values exist; resolve manually before migration.");
+    }
+    const subscriptionIndexes = await subscriptions.listIndexes().toArray();
+    const subscriptionIndex = subscriptionIndexes.find((index) => index.name === "uniq_subscription_payment");
+    if (subscriptionIndex && (!subscriptionIndex.unique || !subscriptionIndex.sparse || JSON.stringify(subscriptionIndex.key) !== JSON.stringify({ paymentId: 1 }))) {
+      throw new Error("uniq_subscription_payment exists with an unexpected definition.");
+    }
+    if (!subscriptionIndex) {
+      await subscriptions.createIndex({ paymentId: 1 }, { unique: true, sparse: true, name: "uniq_subscription_payment" });
+    }
+
+    const effectsInfo = await db.listCollections({ name: "paymenteffects" }).next();
+    if (!effectsInfo) await db.createCollection("paymenteffects");
+    const effects = db.collection("paymenteffects");
+    const duplicateEffects = await effects.aggregate([
+      { $group: { _id: { paymentId: "$paymentId", effectType: "$effectType" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $limit: 10 },
+    ]).toArray();
+    if (duplicateEffects.length) {
+      throw new Error("Duplicate payment effect records exist; resolve manually before migration.");
+    }
+    const effectIndexes = await effects.listIndexes().toArray();
+    const effectIndex = effectIndexes.find((index) => index.name === "uniq_payment_effect");
+    if (effectIndex && (!effectIndex.unique || JSON.stringify(effectIndex.key) !== JSON.stringify({ paymentId: 1, effectType: 1 }))) {
+      throw new Error("uniq_payment_effect exists with an unexpected definition.");
+    }
+    if (!effectIndex) {
+      await effects.createIndex({ paymentId: 1, effectType: 1 }, { unique: true, name: "uniq_payment_effect" });
+    }
+
     console.log("Payment initialization and fulfillment idempotency migration completed.");
     console.log("Payment validator installed and request id index verified.");
     console.log("Keep Payment writers quiesced until the deployment operator verifies this database and explicitly authorizes writer resumption.");
