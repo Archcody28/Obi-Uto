@@ -178,10 +178,17 @@ export default function SubscriptionScreen() {
     } catch (err: any) {
       console.log("subscription verify failed", err?.message);
       setCheckoutUrl("");
-      Alert.alert(
-        "Payment not completed",
-        "We could not verify this payment, so no subscription was activated. If you were charged, contact support."
-      );
+      if (err?.recoveryRequired) {
+        Alert.alert(
+          "Payment still pending",
+          `Do not start another checkout. Keep this payment reference: ${reference}`
+        );
+      } else {
+        Alert.alert(
+          "Payment not confirmed",
+          "We could not confirm this payment. If you completed payment, keep the reference and contact support before trying again."
+        );
+      }
     } finally {
       verificationInProgress.current = false;
       setVerifying(false);

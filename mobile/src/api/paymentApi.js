@@ -64,6 +64,13 @@ export const verifyPayment = async (reference) => {
     `/payments/verify/${encodeURIComponent(reference)}`
   );
 
+  if (response.data?.recoveryRequired || response.status === 202) {
+    const recoveryError = new Error("Payment is not confirmed yet.");
+    recoveryError.reference = reference;
+    recoveryError.recoveryRequired = true;
+    throw recoveryError;
+  }
+
   // A successful verification is the point at which a later intentional
   // checkout may receive a fresh request ID. Failed/ambiguous verification
   // keeps the old key so retries cannot silently create another payment.
