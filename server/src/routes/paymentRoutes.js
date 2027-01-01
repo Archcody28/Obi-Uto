@@ -32,6 +32,7 @@ router.post(
 
 router.get(
   "/verify/:reference",
+  authMiddleware,
   verifyCheckout
 );
 
