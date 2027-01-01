@@ -55,10 +55,14 @@ export const verifyPayment = async (reference) => {
   // checkout may receive a fresh request ID. Failed/ambiguous verification
   // keeps the old key so retries cannot silently create another payment.
   const referenceKey = `${REFERENCE_KEY_PREFIX}:${reference}`;
-  const requestStorageKey = await AsyncStorage.getItem(referenceKey);
-  if (requestStorageKey) {
-    await AsyncStorage.removeItem(requestStorageKey);
-    await AsyncStorage.removeItem(referenceKey);
+  try {
+    const requestStorageKey = await AsyncStorage.getItem(referenceKey);
+    if (requestStorageKey) {
+      await AsyncStorage.removeItem(requestStorageKey);
+      await AsyncStorage.removeItem(referenceKey);
+    }
+  } catch (_storageError) {
+    // Payment verification succeeded; local cleanup must not turn it into a UI failure.
   }
   return response.data;
 };
