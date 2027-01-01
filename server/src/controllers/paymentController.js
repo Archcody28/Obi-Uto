@@ -216,9 +216,10 @@ exports.purchaseCoins =
       });
       res.json(payment);
     } catch (err) {
-      res.status(500).json({
-        error:
-          err.message,
+      res.status(err.status || 500).json({
+        error: err.message,
+        ...(err.reference ? { reference: err.reference } : {}),
+        ...(err.recoveryRequired ? { recoveryRequired: true } : {}),
       });
     }
   };
