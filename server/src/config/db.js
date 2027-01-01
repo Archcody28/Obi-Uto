@@ -1,12 +1,83 @@
 const mongoose = require("mongoose");
 
+const PAYMENT_REQUEST_INDEX = "uniq_payment_request_user_type";
+
+function findPaymentJsonSchema(node) {
+  if (!node || typeof node !== "object") return null;
+  if (node.$jsonSchema?.properties?.requestId) {
+    return node.$jsonSchema;
+  }
+  for (const value of Object.values(node)) {
+    const found = findPaymentJsonSchema(value);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function verifyPaymentStage1DatabaseContract() {
+  const db = mongoose.connection.db;
+  const collectionInfo = await db
+    .listCollections({ name: "payments" }, { nameOnly: false })
+    .next();
+
+  if (!collectionInfo) {
+    throw new Error(
+      "Payment Stage 1 database contract missing: payments collection does not exist. Run the controlled migration before starting the API."
+    );
+  }
+
+  const payments = db.collection("payments");
+  const indexes = await payments.listIndexes().toArray();
+  const requestIndex = indexes.find(
+    (index) => index.name === PAYMENT_REQUEST_INDEX
+  );
+  const expectedKey = { requestId: 1, userId: 1, paymentType: 1 };
+  const expectedPartial = { requestId: { $type: "string" } };
+
+  if (
+    !requestIndex ||
+    requestIndex.unique !== true ||
+    JSON.stringify(requestIndex.key) !== JSON.stringify(expectedKey) ||
+    JSON.stringify(requestIndex.partialFilterExpression) !== JSON.stringify(expectedPartial)
+  ) {
+    throw new Error(
+      "Payment Stage 1 database contract missing or invalid: required unique request id index is not verified. API startup is blocked."
+    );
+  }
+
+  const paymentSchema = findPaymentJsonSchema(
+    collectionInfo.options?.validator
+  );
+  const requestIdRule = paymentSchema?.properties?.requestId;
+  const initializationRule = paymentSchema?.properties?.initializationStatus;
+  const requiredStatuses = [
+    "not_started",
+    "attempting",
+    "initialized",
+    "uncertain",
+    "rejected",
+  ];
+
+  if (
+    requestIdRule?.bsonType !== "string" ||
+    requestIdRule.minLength !== 8 ||
+    requestIdRule.maxLength !== 128 ||
+    !Array.isArray(initializationRule?.enum) ||
+    !requiredStatuses.every((status) => initializationRule.enum.includes(status))
+  ) {
+    throw new Error(
+      "Payment Stage 1 database contract missing or invalid: Payment collection validator is not verified. API startup is blocked."
+    );
+  }
+}
+
 const connectDB = async () => {
   try {
     await mongoose.connect(process.env.MONGO_URI);
-
-    console.log("MongoDB Connected");
+    await verifyPaymentStage1DatabaseContract();
+    console.log("MongoDB Connected; Payment Stage 1 database contract verified");
   } catch (error) {
-    console.error(error);
+    console.error("Database startup verification failed:", error);
     process.exit(1);
   }
 };
