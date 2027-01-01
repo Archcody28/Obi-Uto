@@ -91,7 +91,7 @@ async function createAndInitializePayment({
     const result = await initializePayment(
       email, amount, { ...metadata, paymentType, userId: String(userId) }, reference
     );
-    if (!result || !result.authorization_url || !result.access_code) {
+    if (!result || result.reference !== reference || !result.authorization_url || !result.access_code) {
       throw new Error("Paystack returned an incomplete initialization response");
     }
     payment.initializationStatus = "initialized";
