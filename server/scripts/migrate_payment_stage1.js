@@ -94,6 +94,21 @@ async function migrate() {
     });
 
     const existingIndexes = await payments.listIndexes().toArray();
+    const referenceIndexes = existingIndexes.filter(
+      (index) => JSON.stringify(index.key) === JSON.stringify({ reference: 1 })
+    );
+    if (referenceIndexes.length && !referenceIndexes.some((index) => index.unique === true)) {
+      throw new Error(
+        "A non-unique reference index exists. Resolve it manually; this migration will not drop or replace indexes."
+      );
+    }
+    if (!referenceIndexes.length) {
+      await payments.createIndex(
+        { reference: 1 },
+        { unique: true, name: "uniq_payment_reference" }
+      );
+    }
+
     const matchingIndex = existingIndexes.find(
       (index) => index.name === INDEX_NAME
     );
@@ -122,8 +137,13 @@ async function migrate() {
 
     const verifiedIndexes = await payments.listIndexes().toArray();
     const verified = verifiedIndexes.find((index) => index.name === INDEX_NAME);
-    if (!verified || !verified.unique) {
-      throw new Error("Payment request id index verification failed.");
+    const verifiedReference = verifiedIndexes.some(
+      (index) =>
+        JSON.stringify(index.key) === JSON.stringify({ reference: 1 }) &&
+        index.unique === true
+    );
+    if (!verified || !verified.unique || !verifiedReference) {
+      throw new Error("Payment Stage 1 required index verification failed.");
     }
 
     console.log("Payment Stage 1 migration completed.");
