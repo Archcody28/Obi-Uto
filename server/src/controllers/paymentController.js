@@ -49,12 +49,16 @@ exports.createCheckout =
   async (req, res) => {
     try {
       const {
-        email,
         planId,
       } = req.body;
 
-      // userId from authenticated context - never trust client
+      // Resolve the payment email from the authenticated account, not client input.
       const userId = req.user.id;
+      const account = await User.findById(userId).select("email").lean();
+      if (!account || !account.email) {
+        return res.status(404).json({ message: "Payment account not found" });
+      }
+      const email = account.email;
 
       // Validate plan server-side
       const plan =
@@ -97,12 +101,16 @@ exports.purchaseCoins =
   async (req, res) => {
     try {
       const {
-        email,
         coins,
       } = req.body;
 
-      // userId from authenticated context - never trust client
+      // Resolve the payment email from the authenticated account, not client input.
       const userId = req.user.id;
+      const account = await User.findById(userId).select("email").lean();
+      if (!account || !account.email) {
+        return res.status(404).json({ message: "Payment account not found" });
+      }
+      const email = account.email;
 
       // Server determines the amount from package - never trust client
       const amount =
