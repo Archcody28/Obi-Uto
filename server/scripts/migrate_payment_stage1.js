@@ -1,0 +1,145 @@
+require("dotenv").config();
+const mongoose = require("mongoose");
+
+const INDEX_NAME = "uniq_payment_request_user_type";
+
+async function migrate() {
+  if (process.env.PAYMENT_WRITERS_QUIESCED !== "true") {
+    throw new Error(
+      "Refusing to migrate: set PAYMENT_WRITERS_QUIESCED=true only after all Payment writers are stopped."
+    );
+  }
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is required.");
+  }
+
+  await mongoose.connect(process.env.MONGO_URI);
+  try {
+    const db = mongoose.connection.db;
+    const collectionName = "payments";
+    const existingCollection = await db
+      .listCollections({ name: collectionName }, { nameOnly: false })
+      .next();
+
+    if (!existingCollection) {
+      await db.createCollection(collectionName);
+    }
+
+    const payments = db.collection(collectionName);
+
+    const malformed = await payments.findOne({
+      requestId: { $exists: true, $not: { $type: "string" } },
+    });
+    if (malformed) {
+      throw new Error(
+        "Payment migration preflight failed: a record has a non-string requestId. Resolve it manually; no index was created."
+      );
+    }
+
+    const duplicates = await payments.aggregate([
+      { $match: { requestId: { $type: "string" } } },
+      {
+        $group: {
+          _id: {
+            requestId: "$requestId",
+            userId: "$userId",
+            paymentType: "$paymentType",
+          },
+          count: { $sum: 1 },
+          paymentIds: { $push: "$_id" },
+        },
+      },
+      { $match: { count: { $gt: 1 } } },
+      { $limit: 20 },
+    ]).toArray();
+
+    if (duplicates.length) {
+      throw new Error(
+        "Payment migration preflight failed: duplicate requestId/userId/paymentType keys exist. Resolve them manually; no index was created. Sample: " +
+        JSON.stringify(duplicates)
+      );
+    }
+
+    const validator = {
+      $jsonSchema: {
+        bsonType: "object",
+        properties: {
+          requestId: {
+            bsonType: "string",
+            minLength: 8,
+            maxLength: 128,
+          },
+          initializationStatus: {
+            enum: ["not_started", "attempting", "initialized", "uncertain", "rejected"],
+          },
+          initializationAttemptedAt: { bsonType: ["date", "null"] },
+          initializedAt: { bsonType: ["date", "null"] },
+          initializationError: { bsonType: ["string", "null"], maxLength: 500 },
+          authorizationUrl: { bsonType: ["string", "null"] },
+          accessCode: { bsonType: ["string", "null"] },
+        },
+      },
+    };
+
+    const currentValidator = existingCollection?.options?.validator;
+    const combinedValidator = currentValidator
+      ? { $and: [currentValidator, validator] }
+      : validator;
+
+    await db.command({
+      collMod: collectionName,
+      validator: combinedValidator,
+      validationLevel: existingCollection?.options?.validationLevel || "strict",
+      validationAction: existingCollection?.options?.validationAction || "error",
+    });
+
+    const existingIndexes = await payments.listIndexes().toArray();
+    const matchingIndex = existingIndexes.find(
+      (index) => index.name === INDEX_NAME
+    );
+    if (matchingIndex) {
+      const expectedKey = { requestId: 1, userId: 1, paymentType: 1 };
+      if (
+        !matchingIndex.unique ||
+        JSON.stringify(matchingIndex.key) !== JSON.stringify(expectedKey) ||
+        JSON.stringify(matchingIndex.partialFilterExpression) !==
+          JSON.stringify({ requestId: { $type: "string" } })
+      ) {
+        throw new Error(
+          "An index named " + INDEX_NAME + " exists with an unexpected definition. Manual review required."
+        );
+      }
+    } else {
+      await payments.createIndex(
+        { requestId: 1, userId: 1, paymentType: 1 },
+        {
+          unique: true,
+          partialFilterExpression: { requestId: { $type: "string" } },
+          name: INDEX_NAME,
+        }
+      );
+    }
+
+    const verifiedIndexes = await payments.listIndexes().toArray();
+    const verified = verifiedIndexes.find((index) => index.name === INDEX_NAME);
+    if (!verified || !verified.unique) {
+      throw new Error("Payment request id index verification failed.");
+    }
+
+    console.log("Payment Stage 1 migration completed.");
+    console.log("Payment validator installed and request id index verified.");
+    console.log("Keep Payment writers quiesced until the deployment operator verifies this database and explicitly authorizes writer resumption.");
+  } finally {
+    await mongoose.disconnect();
+  }
+}
+
+migrate().catch(async (error) => {
+  console.error("Payment Stage 1 migration failed:", error.message);
+  try {
+    await mongoose.disconnect();
+  } catch (_disconnectError) {
+    // Preserve the migration error.
+  }
+  process.exitCode = 1;
+});
