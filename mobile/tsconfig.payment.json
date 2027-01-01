@@ -6,6 +6,7 @@
     "noEmit": true
   },
   "include": [
+    "payment-css.d.ts",
     "src/api/paymentApi.js",
     "src/screens/CoinCheckoutScreen.tsx",
     "src/screens/SubscriptionScreen.tsx"
