@@ -43,7 +43,7 @@ async function createAndInitializePayment({
       error.status = 409;
       throw error;
     }
-    if (existing.initializationStatus === "initialized" && existing.authorizationUrl) {
+    if (existing.status === "pending" && existing.initializationStatus === "initialized" && existing.authorizationUrl) {
       return { ...existing.toObject(), reused: true };
     }
     const error = new Error("Payment initialization requires verification or manual recovery");
@@ -74,7 +74,7 @@ async function createAndInitializePayment({
           conflict.status = 409;
           throw conflict;
         }
-        if (raced.initializationStatus === "initialized" && raced.authorizationUrl) {
+        if (raced.status === "pending" && raced.initializationStatus === "initialized" && raced.authorizationUrl) {
           return { ...raced.toObject(), reused: true };
         }
         const recovery = new Error("Payment initialization requires verification or manual recovery");
@@ -108,7 +108,17 @@ async function createAndInitializePayment({
   } catch (error) {
     payment.initializationStatus = "uncertain";
     payment.initializationError = String(error.message || "Unknown initialization error").slice(0, 500);
-    await payment.save();
+    try {
+      await payment.save();
+    } catch (persistenceError) {
+      const recovery = new Error(
+        "Payment initialization may have reached Paystack and its recovery state could not be persisted. Do not initialize again; reconcile the existing reference."
+      );
+      recovery.status = 503;
+      recovery.reference = reference;
+      recovery.recoveryRequired = true;
+      throw recovery;
+    }
     const recovery = new Error("Payment initialization outcome is uncertain; verify the existing reference before taking further action");
     recovery.status = 502;
     recovery.reference = reference;
