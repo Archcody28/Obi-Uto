@@ -155,10 +155,8 @@ exports.purchaseCoins =
 
 exports.verifyCheckout =
   async (req, res) => {
+    const { reference } = req.params;
     try {
-      const {
-        reference,
-      } = req.params;
 
       const payment =
         await Payment.findOne({
@@ -185,9 +183,13 @@ exports.verifyCheckout =
         return res.status(202).json({ message: "Payment verification is pending", reference, recoveryRequired: true });
       }
       if (data.amount !== payment.amount * 100) {
-        payment.status = "failed";
-        await payment.save();
-        return res.status(400).json({ message: "Payment amount mismatch" });
+        // A successful gateway charge with an unexpected amount is not a
+        // confirmed failed payment. Preserve it for controlled investigation.
+        return res.status(202).json({
+          message: "Payment amount requires manual investigation",
+          reference,
+          recoveryRequired: true,
+        });
       }
       const result = await fulfillPayment(payment);
       return res.json({ message: result.message, ...(result.wallet ? { wallet: result.wallet } : {}) });
@@ -295,9 +297,13 @@ exports.handleWebhook =
       }
 
       if (amount !== payment.amount * 100) {
-        payment.status = "failed";
-        await payment.save();
-        return res.status(200).json({ received: true });
+        // Do not acknowledge a successful but mismatched charge as fulfilled.
+        // Keep the payment unresolved for reconciliation/manual investigation.
+        return res.status(503).json({
+          received: false,
+          retryable: true,
+          error: "Payment amount requires investigation",
+        });
       }
       await fulfillPayment(payment, { gateway: "paystack-webhook" });
       return res.status(200).json({ received: true });
