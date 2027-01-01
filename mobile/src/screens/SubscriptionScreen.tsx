@@ -98,7 +98,8 @@ export default function SubscriptionScreen() {
   }, [load]);
 
   const startCheckout = async (plan: Plan) => {
-    if (busyPlanId) {
+    // An unresolved reference blocks new checkout attempts across all plans.
+    if (recoveryReference || busyPlanId) {
       return;
     }
 
@@ -359,7 +360,7 @@ export default function SubscriptionScreen() {
                   busyPlanId === plan._id &&
                     styles.selectBtnBusy,
                 ]}
-                disabled={busyPlanId === plan._id}
+                disabled={busyPlanId === plan._id || !!recoveryReference}
                 activeOpacity={0.78}
                 onPress={() => startCheckout(plan)}
               >
