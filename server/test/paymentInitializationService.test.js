@@ -239,3 +239,90 @@ test("rejects missing idempotency keys before writing or calling Paystack", asyn
   assert.equal(writes, 0);
   assert.equal(initializeCalls, 0);
 });
+
+
+test("does not retry when Paystack returns an incomplete or mismatched response", async () => {
+  let created;
+  const Payment = {
+    findOne: async () => null,
+    create: async (data) => {
+      created = makeRecord({
+        ...data,
+        authorizationUrl: undefined,
+        accessCode: undefined,
+      });
+      created.save = async () => {};
+      return created;
+    },
+  };
+  const createAndInitialize = createPaymentInitializationService({
+    Payment,
+    initializePayment: async () => ({
+      reference: "different-reference",
+      authorization_url: "https://checkout.example/new",
+      access_code: "access-new",
+    }),
+  });
+
+  await assert.rejects(
+    createAndInitialize(baseInput()),
+    (error) =>
+      error.status === 502 &&
+      error.recoveryRequired === true &&
+      error.reference === created.reference
+  );
+  assert.equal(created.initializationStatus, "uncertain");
+});
+
+test("does not call Paystack when the initial Payment persistence fails", async () => {
+  const persistenceError = new Error("database write failed");
+  let initializeCalls = 0;
+  const createAndInitialize = createPaymentInitializationService({
+    Payment: {
+      findOne: async () => null,
+      create: async () => {
+        throw persistenceError;
+      },
+    },
+    initializePayment: async () => {
+      initializeCalls += 1;
+    },
+  });
+
+  await assert.rejects(
+    createAndInitialize(baseInput()),
+    (error) => error === persistenceError
+  );
+  assert.equal(initializeCalls, 0);
+});
+
+test("recovers an idempotency race by reusing the winner's initialized checkout", async () => {
+  const raced = makeRecord({
+    subscriptionId: "plan-1",
+    amount: 2500,
+    coinsPurchased: 0,
+  });
+  let lookups = 0;
+  let initializeCalls = 0;
+  const createAndInitialize = createPaymentInitializationService({
+    Payment: {
+      findOne: async () => {
+        lookups += 1;
+        return lookups === 1 ? null : raced;
+      },
+      create: async () => {
+        const error = new Error("duplicate key");
+        error.code = 11000;
+        throw error;
+      },
+    },
+    initializePayment: async () => {
+      initializeCalls += 1;
+    },
+  });
+
+  const result = await createAndInitialize(baseInput());
+  assert.equal(result.reused, true);
+  assert.equal(result.reference, raced.reference);
+  assert.equal(initializeCalls, 0);
+});
