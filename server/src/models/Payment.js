@@ -23,7 +23,7 @@ const schema = new mongoose.Schema(
     coinsPurchased: { type: Number, default: 0 },
     metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
-  { timestamps: true }
+  { timestamps: true, autoIndex: false }
 );
 
 schema.index(
