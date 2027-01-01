@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -35,6 +36,11 @@ export default function CoinCheckoutScreen() {
     checkoutUrl,
     setCheckoutUrl,
   ] = useState("");
+
+  // WebView navigation callbacks can fire repeatedly for the same redirect.
+  // Keep verification single-flight to avoid duplicate requests from one screen.
+  const verificationInProgress = useRef(false);
+  const verifiedReference = useRef<string | null>(null);
 
   const user =
     useAuthStore(
@@ -103,34 +109,41 @@ export default function CoinCheckoutScreen() {
       }}
       onNavigationStateChange={
         async (nav) => {
+          let reference: string | null = null;
+          try {
+            reference = new URL(nav.url).searchParams.get("reference");
+          } catch (_urlError) {
+            // Ignore non-URL navigation events.
+            return;
+          }
+
           if (
-            nav.url.includes(
-              "reference="
-            )
+            !reference ||
+            verificationInProgress.current ||
+            verifiedReference.current === reference
           ) {
-            const reference =
-              nav.url.split(
-                "reference="
-              )[1];
+            return;
+          }
 
-            try {
-              await verifyPayment(
-                reference
-              );
+          verificationInProgress.current = true;
+          try {
+            await verifyPayment(reference);
+            verifiedReference.current = reference;
 
-              Alert.alert(
-                "Success",
-                `${coins} coins added`
-              );
+            Alert.alert(
+              "Success",
+              `${coins} coins added`
+            );
 
-              router.replace(
-                "/coin-success"
-              );
-            } catch (err) {
-              Alert.alert(
-                "Verification Failed"
-              );
-            }
+            router.replace(
+              "/coin-success"
+            );
+          } catch (err) {
+            Alert.alert(
+              "Verification Failed"
+            );
+          } finally {
+            verificationInProgress.current = false;
           }
         }
       }
