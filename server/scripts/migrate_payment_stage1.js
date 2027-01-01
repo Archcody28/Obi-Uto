@@ -30,9 +30,27 @@ async function migrate() {
     const malformed = await payments.findOne({
       requestId: { $exists: true, $not: { $type: "string" } },
     });
-    if (malformed) {
+    const invalidLength = await payments.findOne({
+      requestId: { $type: "string", $not: /^.{8,128}$/ },
+    });
+    if (malformed || invalidLength) {
       throw new Error(
-        "Payment migration preflight failed: a record has a non-string requestId. Resolve it manually; no index was created."
+        "Payment migration preflight failed: a record has a malformed requestId. Resolve it manually; no index was created."
+      );
+    }
+
+    const missingReference = await payments.findOne({
+      reference: { $not: { $type: "string" } },
+    });
+    const duplicateReferences = await payments.aggregate([
+      { $match: { reference: { $type: "string" } } },
+      { $group: { _id: "$reference", count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $limit: 10 },
+    ]).toArray();
+    if (missingReference || duplicateReferences.length) {
+      throw new Error(
+        "Payment migration preflight failed: missing or duplicate payment references exist. Resolve them manually; no index was created."
       );
     }
 
