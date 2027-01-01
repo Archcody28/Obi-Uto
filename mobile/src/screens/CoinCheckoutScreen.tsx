@@ -8,6 +8,8 @@ import {
   View,
   ActivityIndicator,
   Alert,
+  Text,
+  TouchableOpacity,
 } from "react-native";
 
 import {
@@ -36,6 +38,7 @@ export default function CoinCheckoutScreen() {
     checkoutUrl,
     setCheckoutUrl,
   ] = useState("");
+  const [recoveryReference, setRecoveryReference] = useState<string | null>(null);
 
   // WebView navigation callbacks can fire repeatedly for the same redirect.
   // Keep verification single-flight to avoid duplicate requests from one screen.
@@ -74,29 +77,11 @@ export default function CoinCheckoutScreen() {
         setCheckoutUrl(
           payment.authorization_url
         );
-      } catch (err) {
+      } catch (err: any) {
         console.log(err);
 
         if (err?.recoveryRequired && err?.reference) {
-          Alert.alert(
-            "Payment needs confirmation",
-            `The checkout request may have reached Paystack. Do not start another purchase. Reference: ${err.reference}`,
-            [
-              {
-                text: "Check payment",
-                onPress: async () => {
-                  try {
-                    await verifyPayment(err.reference);
-                    Alert.alert("Success", `${coins} coins added`);
-                    router.replace("/coin-success");
-                  } catch (_verifyError) {
-                    Alert.alert("Still pending", "Your payment has not yet been confirmed. Keep this reference and try verification again later.");
-                  }
-                },
-              },
-              { text: "Later", style: "cancel", onPress: () => router.back() },
-            ]
-          );
+          setRecoveryReference(err.reference);
         } else {
           Alert.alert(
             "Checkout unavailable",
@@ -107,18 +92,49 @@ export default function CoinCheckoutScreen() {
       }
     };
 
+  if (!checkoutUrl && recoveryReference) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16 }}>
+        <Text style={{ fontSize: 20, fontWeight: "800", textAlign: "center" }}>
+          Payment needs confirmation
+        </Text>
+        <Text style={{ textAlign: "center" }}>
+          The checkout request may have reached Paystack. Do not start another purchase.
+        </Text>
+        <Text selectable style={{ textAlign: "center", fontWeight: "700" }}>
+          Reference: {recoveryReference}
+        </Text>
+        <TouchableOpacity
+          onPress={async () => {
+            if (verificationInProgress.current) return;
+            verificationInProgress.current = true;
+            try {
+              await verifyPayment(recoveryReference);
+              verifiedReference.current = recoveryReference;
+              router.replace("/coin-success");
+            } catch (verifyError: any) {
+              Alert.alert(
+                verifyError?.recoveryRequired ? "Payment still pending" : "Payment not confirmed",
+                "Keep this reference. Do not start another purchase until the payment is resolved."
+              );
+            } finally {
+              verificationInProgress.current = false;
+            }
+          }}
+        >
+          <Text style={{ textAlign: "center", fontWeight: "800" }}>Check payment</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Text style={{ textAlign: "center" }}>Return</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   if (!checkoutUrl) {
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent:
-            "center",
-        }}
-      >
-        <ActivityIndicator
-          size="large"
-        />
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <ActivityIndicator size="large" />
       </View>
     );
   }
