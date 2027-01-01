@@ -25,3 +25,5 @@ jobs:
           node --check src/config/db.js
           node --check src/index.js
           node --check scripts/migrate_payment_stage1.js
+      - name: Check mobile payment API module syntax
+        run: node --input-type=module --check < mobile/src/api/paymentApi.js
