@@ -8,7 +8,11 @@ async function initializePayment(email, amount, metadata = {}, reference) {
       {
         email,
 
-        amount: amount * 100,\n\n        metadata,\n\n        ...(reference ? { reference } : {}),
+        amount: amount * 100,
+
+        metadata,
+
+        ...(reference ? { reference } : {}),
       },
       {
         headers: {
