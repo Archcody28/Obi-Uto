@@ -104,8 +104,6 @@ export default function CoinCheckoutScreen() {
           );
           router.back();
         }
-
-        router.back();
       }
     };
 
