@@ -2,7 +2,7 @@
 
 ## Scope
 
-Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It does not implement PaymentFulfillment workers, retry scheduling, manual-review operations, or a replacement for the existing payment fulfillment handlers.
+Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. It does not implement PaymentFulfillment workers, retry scheduling, reconciliation scanning, or manual-review operations.
 
 The checkout path now:
 
@@ -35,7 +35,11 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
 6. Deploy the application code. API listening is blocked until the database contract is verified read-only at startup.
 7. Resume Payment writers only after the operator explicitly authorizes it.
 
-The migration fails closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
+The migration also installs the unique sparse `usersubscriptions.paymentId` index and the unique `paymenteffects(paymentId, effectType)` ledger index after duplicate preflight checks. Both steps are resumable: rerunning verifies existing exact definitions and creates only missing indexes. Startup verification checks all required indexes read-only.
+
+The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, and `Payment.status=success` together. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
+
+The migration fails closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, duplicate subscription payment links, duplicate effect ledger rows, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
 
 The validator is combined with any existing collection validator rather than replacing it. The migration is a database mutation; startup verification is read-only.
 
@@ -48,4 +52,4 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 - No production database, Paystack request, deployment, or payment writer was operated as part of this branch work.
 - No automatic Paystack re-initialization is performed after a record may have reached Paystack.
 - A record left in `attempting` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
-- This Stage 1 change does not make the existing verification/webhook fulfillment effects fully idempotent. Those remain outside this implementation slice and must not be represented as solved by Stage 1.
+- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. This does not provide a background reconciliation worker, A1 retry scheduler, or A2 manual-review runtime.
