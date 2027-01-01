@@ -4,8 +4,18 @@ const PAYMENT_REQUEST_INDEX = "uniq_payment_request_user_type";
 
 function findPaymentJsonSchema(node) {
   if (!node || typeof node !== "object") return null;
-  if (node.$jsonSchema?.properties?.requestId) {
-    return node.$jsonSchema;
+  const schema = node.$jsonSchema;
+  const requestIdRule = schema?.properties?.requestId;
+  const initializationRule = schema?.properties?.initializationStatus;
+  if (
+    requestIdRule?.bsonType === "string" &&
+    requestIdRule.minLength === 8 &&
+    requestIdRule.maxLength === 128 &&
+    Array.isArray(initializationRule?.enum) &&
+    initializationRule.enum.includes("attempting") &&
+    initializationRule.enum.includes("uncertain")
+  ) {
+    return schema;
   }
   for (const value of Object.values(node)) {
     const found = findPaymentJsonSchema(value);
@@ -31,11 +41,17 @@ async function verifyPaymentStage1DatabaseContract() {
   const requestIndex = indexes.find(
     (index) => index.name === PAYMENT_REQUEST_INDEX
   );
+  const referenceIndex = indexes.find(
+    (index) =>
+      JSON.stringify(index.key) === JSON.stringify({ reference: 1 }) &&
+      index.unique === true
+  );
   const expectedKey = { requestId: 1, userId: 1, paymentType: 1 };
   const expectedPartial = { requestId: { $type: "string" } };
 
   if (
     !requestIndex ||
+    !referenceIndex ||
     requestIndex.unique !== true ||
     JSON.stringify(requestIndex.key) !== JSON.stringify(expectedKey) ||
     JSON.stringify(requestIndex.partialFilterExpression) !== JSON.stringify(expectedPartial)
