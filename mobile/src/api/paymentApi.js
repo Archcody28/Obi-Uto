@@ -23,6 +23,22 @@ async function getOrCreateRequestId(storageKey) {
   return requestId;
 }
 
+function createRecoveryError(reference) {
+  const recoveryError = new Error("Payment initialization needs verification.");
+  recoveryError.reference = reference;
+  recoveryError.recoveryRequired = true;
+  return recoveryError;
+}
+
+async function saveReferenceMapping(reference, storageKey) {
+  try {
+    await AsyncStorage.setItem(`${REFERENCE_KEY_PREFIX}:${reference}`, storageKey);
+  } catch (_storageError) {
+    // The backend reference remains authoritative. Never mask a known payment
+    // reference because local recovery metadata could not be persisted.
+  }
+}
+
 async function startCheckout(type, endpoint, data) {
   const storageKey = getRequestStorageKey(type, data);
   const requestId = await getOrCreateRequestId(storageKey);
@@ -32,23 +48,14 @@ async function startCheckout(type, endpoint, data) {
   } catch (error) {
     const recovery = error?.response?.data;
     if (recovery?.recoveryRequired && recovery.reference) {
-      await AsyncStorage.setItem(
-        `${REFERENCE_KEY_PREFIX}:${recovery.reference}`,
-        storageKey
-      );
-      const recoveryError = new Error("Payment initialization needs verification.");
-      recoveryError.reference = recovery.reference;
-      recoveryError.recoveryRequired = true;
-      throw recoveryError;
+      await saveReferenceMapping(recovery.reference, storageKey);
+      throw createRecoveryError(recovery.reference);
     }
     throw error;
   }
 
   if (response.data?.reference) {
-    await AsyncStorage.setItem(
-      `${REFERENCE_KEY_PREFIX}:${response.data.reference}`,
-      storageKey
-    );
+    await saveReferenceMapping(response.data.reference, storageKey);
   }
   return response.data;
 }
@@ -65,10 +72,7 @@ export const verifyPayment = async (reference) => {
   );
 
   if (response.data?.recoveryRequired || response.status === 202) {
-    const recoveryError = new Error("Payment is not confirmed yet.");
-    recoveryError.reference = reference;
-    recoveryError.recoveryRequired = true;
-    throw recoveryError;
+    throw createRecoveryError(reference);
   }
 
   // A successful verification is the point at which a later intentional
