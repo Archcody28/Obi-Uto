@@ -33,3 +33,10 @@ jobs:
           node --check scripts/migrate_payment_stage1.js
       - name: Check mobile payment API module syntax
         run: node --input-type=module --check < mobile/src/api/paymentApi.js
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Type-check mobile payment screens and API
+        working-directory: mobile
+        run: npx tsc --noEmit
