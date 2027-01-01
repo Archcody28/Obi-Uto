@@ -16,6 +16,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm ci
+      - name: Run Payment Stage 1 tests
+        working-directory: server
+        run: npm run test:payment-stage1
       - name: Check changed backend JavaScript syntax
         working-directory: server
         run: |
