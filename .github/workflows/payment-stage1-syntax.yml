@@ -1,0 +1,27 @@
+name: Payment Stage 1 syntax checks
+
+on:
+  push:
+    branches:
+      - rebuild/payment-fulfillment-stage1
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  backend-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check changed backend JavaScript syntax
+        working-directory: server
+        run: |
+          node --check src/models/Payment.js
+          node --check src/services/paystackService.js
+          node --check src/controllers/paymentController.js
+          node --check src/config/db.js
+          node --check src/index.js
+          node --check scripts/migrate_payment_stage1.js
