@@ -20,6 +20,13 @@ const {
   "../services/paystackService"
 );
 
+const PaymentEffect = require("../models/PaymentEffect");
+const createPaymentFulfillmentService = require("../services/paymentFulfillmentService");
+const fulfillPayment = createPaymentFulfillmentService({
+  mongoose: require("mongoose"), Payment, PaymentEffect,
+  UserSubscription, SubscriptionPlan, UserCoinWallet, User,
+});
+
 const createPaymentInitializationService = require(
   "../services/paymentInitializationService"
 );
@@ -168,154 +175,22 @@ exports.verifyCheckout =
           });
       }
 
-      /*
-       Prevent duplicates
-      */
-
-      if (
-        payment.status ===
-        "success"
-      ) {
-        return res.json({
-          message:
-            "Already verified",
-        });
-      }
-
-      const data =
-        await verifyPayment(
-          reference
-        );
-
-      if (
-        data.status !==
-        "success"
-      ) {
-        payment.status = "failed";
-        await payment.save();
-
-        return res
-          .status(400)
-          .json({
-            message:
-              "Payment not successful",
-          });
-      }
-
-      // Verify the amount matches what we expect
-      // Paystack returns amount in kobo (amount * 100)
-      const paystackAmount = data.amount;
-      if (paystackAmount !== payment.amount * 100) {
-        payment.status = "failed";
-        await payment.save();
-
-        return res
-          .status(400)
-          .json({
-            message:
-              "Payment amount mismatch",
-          });
-      }
-
-      payment.status =
-        "success";
-
-      await payment.save();
-
-      /*
-       SUBSCRIPTIONS
-      */
-
-      if (
-        payment.paymentType ===
-        "subscription"
-      ) {
-        const plan =
-          await SubscriptionPlan.findById(
-            payment.subscriptionId
-          );
-
-        if (plan) {
-          // Create UserSubscription record
-          await UserSubscription.create(
-            {
-              userId:
-                payment.userId,
-
-              planId:
-                payment.subscriptionId,
-
-              startDate:
-                new Date(),
-
-              endDate:
-                new Date(
-                  Date.now() +
-                    plan.durationDays *
-                      86400000
-                ),
-
-              status: "active",
-            }
-          );
-
-          // Update user's subscription state to premium
-          await User.findByIdAndUpdate(
-            payment.userId,
-            {
-              subscription: "premium",
-            }
-          );
+      const data = await verifyPayment(reference);
+      if (data.status !== "success") {
+        if (data.status === "failed") {
+          payment.status = "failed";
+          await payment.save();
+          return res.status(400).json({ message: "Payment not successful" });
         }
-
-        return res.json({
-          message:
-            "Payment verified - premium activated",
-        });
+        return res.status(202).json({ message: "Payment verification is pending", reference, recoveryRequired: true });
       }
-
-      /*
-       COINS
-      */
-
-      if (
-        payment.paymentType ===
-        "coins"
-      ) {
-        const wallet =
-          await UserCoinWallet.findOneAndUpdate(
-            {
-              userId:
-                payment.userId,
-            },
-            {
-              $inc: {
-                coins:
-                  payment.coinsPurchased,
-
-                totalPurchased:
-                  payment.coinsPurchased,
-              },
-            },
-            {
-              new: true,
-
-              upsert: true,
-            }
-          );
-
-        return res.json({
-          message:
-            "Coins credited",
-
-          wallet,
-        });
+      if (data.amount !== payment.amount * 100) {
+        payment.status = "failed";
+        await payment.save();
+        return res.status(400).json({ message: "Payment amount mismatch" });
       }
-
-      res.json({
-        message:
-          "Payment verified",
-      });
+      const result = await fulfillPayment(payment);
+      return res.json({ message: result.message, ...(result.wallet ? { wallet: result.wallet } : {}) });
     } catch (err) {
       res.status(500).json({
         error:
@@ -418,132 +293,19 @@ exports.handleWebhook =
           });
       }
 
-      // Idempotency: already processed
-      if (
-        payment.status ===
-        "success"
-      ) {
-        return res
-          .status(200)
-          .json({
-            received: true,
-          });
-      }
-
-      // Verify amount matches
-      // Paystack returns amount in kobo
-      if (
-        amount !==
-        payment.amount * 100
-      ) {
+      if (amount !== payment.amount * 100) {
         payment.status = "failed";
         await payment.save();
-
-        return res
-          .status(200)
-          .json({
-            received: true,
-          });
+        return res.status(200).json({ received: true });
       }
-
-      // Mark payment as successful
-      payment.status = "success";
-      payment.gateway =
-        "paystack-webhook";
-
-      await payment.save();
-
-      /*
-       SUBSCRIPTIONS
-      */
-
-      if (
-        payment.paymentType ===
-        "subscription"
-      ) {
-        const plan =
-          await SubscriptionPlan.findById(
-            payment.subscriptionId
-          );
-
-        if (plan) {
-          // Create UserSubscription record
-          await UserSubscription.create(
-            {
-              userId:
-                payment.userId,
-
-              planId:
-                payment.subscriptionId,
-
-              startDate:
-                new Date(),
-
-              endDate:
-                new Date(
-                  Date.now() +
-                    plan.durationDays *
-                      86400000
-                ),
-
-              status: "active",
-            }
-          );
-
-          // Update user's subscription state to premium
-          await User.findByIdAndUpdate(
-            payment.userId,
-            {
-              subscription:
-                "premium",
-            }
-          );
-        }
-      }
-
-      /*
-       COINS
-      */
-
-      if (
-        payment.paymentType ===
-        "coins"
-      ) {
-        await UserCoinWallet.findOneAndUpdate(
-          {
-            userId:
-              payment.userId,
-          },
-          {
-            $inc: {
-              coins:
-                payment.coinsPurchased,
-
-              totalPurchased:
-                payment.coinsPurchased,
-            },
-          },
-          {
-            new: true,
-
-            upsert: true,
-          }
-        );
-      }
-
-      res
-        .status(200)
-        .json({
-          received: true,
-        });
+      await fulfillPayment(payment, { gateway: "paystack-webhook" });
+      return res.status(200).json({ received: true });
     } catch (err) {
       console.log(
         "Webhook error:",
         err.message
       );
 
-      res.status(200).json({
-        received: true,
-      });
+      return res.status(503).json({ received: false, retryable: true, error: "Payment fulfillment is incomplete" });
     }
   };

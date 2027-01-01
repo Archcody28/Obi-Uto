@@ -164,7 +164,7 @@ async function migrate() {
       throw new Error("Payment Stage 1 required index verification failed.");
     }
 
-    console.log("Payment Stage 1 migration completed.");
+    console.log("Payment initialization and fulfillment idempotency migration completed.");
     console.log("Payment validator installed and request id index verified.");
     console.log("Keep Payment writers quiesced until the deployment operator verifies this database and explicitly authorizes writer resumption.");
   } finally {

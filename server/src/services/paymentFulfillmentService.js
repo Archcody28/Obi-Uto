@@ -1,0 +1,45 @@
+function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, UserSubscription, SubscriptionPlan, UserCoinWallet, User }) {
+  return async function fulfillPayment(payment, options = {}) {
+    if (!payment?._id || !payment.userId) throw new Error("Persisted payment identity is required.");
+    const effectType = payment.paymentType === "coins" ? "coin_credit" : payment.paymentType === "subscription" ? "subscription_activation" : null;
+    if (!effectType) throw new Error("Unsupported payment type; manual recovery is required.");
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        const existing = await PaymentEffect.findOne({ paymentId: payment._id, effectType }).session(session);
+        if (existing) {
+          await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
+          result = { message: payment.paymentType === "coins" ? "Coins already credited" : "Subscription already activated" };
+          return;
+        }
+        if (payment.paymentType === "coins") {
+          const quantity = Number(payment.coinsPurchased || 0);
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error("Invalid coin quantity; manual recovery is required.");
+          const wallet = await UserCoinWallet.findOneAndUpdate(
+            { userId: payment.userId },
+            { $inc: { coins: quantity, totalPurchased: quantity } },
+            { new: true, upsert: true, session }
+          );
+          result = { message: "Coins credited", wallet };
+        } else {
+          const plan = await SubscriptionPlan.findById(payment.subscriptionId).session(session);
+          if (!plan) throw new Error("Paid subscription plan is missing; manual recovery is required.");
+          const startDate = new Date();
+          await UserSubscription.create([{
+            userId: payment.userId, paymentId: payment._id, planId: payment.subscriptionId,
+            startDate, endDate: new Date(startDate.getTime() + Number(plan.durationDays || 30) * 86400000), status: "active",
+          }], { session });
+          await User.updateOne({ _id: payment.userId }, { $set: { subscription: "premium" } }, { session });
+          result = { message: "Payment verified - premium activated" };
+        }
+        await PaymentEffect.create([{ paymentId: payment._id, effectType, completedAt: new Date() }], { session });
+        await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  };
+}
+module.exports = createPaymentFulfillmentService;
