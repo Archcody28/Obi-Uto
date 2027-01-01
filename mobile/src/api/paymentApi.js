@@ -26,10 +26,23 @@ async function getOrCreateRequestId(storageKey) {
 async function startCheckout(type, endpoint, data) {
   const storageKey = getRequestStorageKey(type, data);
   const requestId = await getOrCreateRequestId(storageKey);
-  const response = await client.post(endpoint, {
-    ...data,
-    requestId,
-  });
+  let response;
+  try {
+    response = await client.post(endpoint, { ...data, requestId });
+  } catch (error) {
+    const recovery = error?.response?.data;
+    if (recovery?.recoveryRequired && recovery.reference) {
+      await AsyncStorage.setItem(
+        `${REFERENCE_KEY_PREFIX}:${recovery.reference}`,
+        storageKey
+      );
+      const recoveryError = new Error("Payment initialization needs verification.");
+      recoveryError.reference = recovery.reference;
+      recoveryError.recoveryRequired = true;
+      throw recoveryError;
+    }
+    throw error;
+  }
 
   if (response.data?.reference) {
     await AsyncStorage.setItem(
@@ -56,10 +69,12 @@ export const verifyPayment = async (reference) => {
   // keeps the old key so retries cannot silently create another payment.
   const referenceKey = `${REFERENCE_KEY_PREFIX}:${reference}`;
   try {
-    const requestStorageKey = await AsyncStorage.getItem(referenceKey);
-    if (requestStorageKey) {
-      await AsyncStorage.removeItem(requestStorageKey);
-      await AsyncStorage.removeItem(referenceKey);
+    if (response.status === 200 && !response.data?.recoveryRequired) {
+      const requestStorageKey = await AsyncStorage.getItem(referenceKey);
+      if (requestStorageKey) {
+        await AsyncStorage.removeItem(requestStorageKey);
+        await AsyncStorage.removeItem(referenceKey);
+      }
     }
   } catch (_storageError) {
     // Payment verification succeeded; local cleanup must not turn it into a UI failure.

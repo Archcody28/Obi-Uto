@@ -131,10 +131,21 @@ export default function SubscriptionScreen() {
       setCheckoutUrl(payment.authorization_url);
     } catch (err: any) {
       console.log("subscription checkout failed", err?.message);
-      Alert.alert(
-        "Checkout unavailable",
-        "Subscription checkout is not available right now. You have NOT been charged. Please try again later."
-      );
+      if (err?.recoveryRequired && err?.reference) {
+        Alert.alert(
+          "Payment needs confirmation",
+          `The checkout request may have reached Paystack. Do not start another subscription checkout. Reference: ${err.reference}`,
+          [
+            { text: "Check payment", onPress: () => handleVerify(err.reference) },
+            { text: "Later", style: "cancel" },
+          ]
+        );
+      } else {
+        Alert.alert(
+          "Checkout unavailable",
+          "Subscription checkout could not be confirmed. If you may have completed payment, check your payment reference before starting another checkout."
+        );
+      }
     } finally {
       setBusyPlanId(null);
     }
@@ -145,11 +156,11 @@ export default function SubscriptionScreen() {
     setVerifying,
   ] = useState(false);
 
-  const handleVerify = async (reference: string) => {
-    if (verifying) {
-      return;
-    }
+  const verificationInProgress = useRef(false);
 
+  const handleVerify = async (reference: string) => {
+    if (verificationInProgress.current) return;
+    verificationInProgress.current = true;
     setVerifying(true);
 
     try {
@@ -172,6 +183,7 @@ export default function SubscriptionScreen() {
         "We could not verify this payment, so no subscription was activated. If you were charged, contact support."
       );
     } finally {
+      verificationInProgress.current = false;
       setVerifying(false);
     }
   };
@@ -184,15 +196,12 @@ export default function SubscriptionScreen() {
     return (
       <WebView
         source={{ uri: checkoutUrl }}
-        onNavigationStateChange={(nav: {
-          url: string;
-        }) => {
-          if (nav.url.includes("reference=")) {
-            const reference = nav.url
-              .split("reference=")[1]
-              .split("&")[0];
-
-            handleVerify(reference);
+        onNavigationStateChange={(nav: { url: string }) => {
+          try {
+            const reference = new URL(nav.url).searchParams.get("reference");
+            if (reference) handleVerify(reference);
+          } catch (_urlError) {
+            // Ignore non-URL navigation events.
           }
         }}
       />

@@ -77,10 +77,33 @@ export default function CoinCheckoutScreen() {
       } catch (err) {
         console.log(err);
 
-        Alert.alert(
-          "Checkout unavailable",
-          "Coin checkout is not configured right now. Please try again later."
-        );
+        if (err?.recoveryRequired && err?.reference) {
+          Alert.alert(
+            "Payment needs confirmation",
+            `The checkout request may have reached Paystack. Do not start another purchase. Reference: ${err.reference}`,
+            [
+              {
+                text: "Check payment",
+                onPress: async () => {
+                  try {
+                    await verifyPayment(err.reference);
+                    Alert.alert("Success", `${coins} coins added`);
+                    router.replace("/coin-success");
+                  } catch (_verifyError) {
+                    Alert.alert("Still pending", "Your payment has not yet been confirmed. Keep this reference and try verification again later.");
+                  }
+                },
+              },
+              { text: "Later", style: "cancel", onPress: () => router.back() },
+            ]
+          );
+        } else {
+          Alert.alert(
+            "Checkout unavailable",
+            "Coin checkout is not available right now. Please try again later."
+          );
+          router.back();
+        }
 
         router.back();
       }
