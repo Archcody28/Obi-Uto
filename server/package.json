@@ -6,7 +6,8 @@
     "dev": "nodemon src/index.js",
     "seed": "node src/utils/seedMedia.js",
     "start": "node src/index.js",
-    "seed-plans": "node src/utils/seedPlans.js"
+    "seed-plans": "node src/utils/seedPlans.js",
+    "migrate:payment-stage1": "node scripts/migrate_payment_stage1.js"
   },
   "dependencies": {
     "axios": "^1.18.0",
