@@ -37,7 +37,7 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
       },
       async updateMany() { return { modifiedCount: 0 }; },
     };
-    const Payment = { async findById() { return { _id: "payment" }; } };
+    const Payment = { async findById(id) { return { _id: id }; } };
     const PaymentEffect = { async exists() { return false; } };
     const worker = createPaymentFulfillmentWorker({
       Payment, PaymentEffect, PaymentFulfillment, WorkerState, workerId: "limiter-test",
