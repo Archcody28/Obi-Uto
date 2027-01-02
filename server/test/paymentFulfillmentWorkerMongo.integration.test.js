@@ -18,8 +18,8 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
       leaseExpiresAt: new Date(Date.now() - 1000), createdAt: new Date(),
     }));
     const PaymentFulfillment = {
-      async findOne(filter) { return { lean: async () => records.find((item) => item.paymentId === filter.paymentId) }; },
-      async findById(id) { return { lean: async () => records.find((item) => item._id === id) }; },
+      findOne(filter) { return { lean: async () => records.find((item) => item.paymentId === filter.paymentId) }; },
+      findById(id) { return { lean: async () => records.find((item) => item._id === id) }; },
       async findOneAndUpdate(filter, update) {
         const item = records.find((candidate) => candidate._id === filter._id && candidate.attemptCount < 3 &&
           (candidate.status === "pending" || (candidate.status === "failed" && candidate.nextAttemptAt <= new Date()) ||
