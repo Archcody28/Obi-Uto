@@ -179,9 +179,9 @@ async function migrate() {
       throw new Error("Duplicate wallet userId values exist; resolve manually before migration.");
     }
     const walletIndexes = await wallets.listIndexes().toArray();
-    const walletIndex = walletIndexes.find((index) => index.name === "uniq_wallet_user");
-    if (walletIndex && (!walletIndex.unique || JSON.stringify(walletIndex.key) !== JSON.stringify({ userId: 1 }))) {
-      throw new Error("uniq_wallet_user exists with an unexpected definition.");
+    const walletIndex = walletIndexes.find((index) => JSON.stringify(index.key) === JSON.stringify({ userId: 1 }));
+    if (walletIndex && !walletIndex.unique) {
+      throw new Error("A non-unique wallet userId index exists; resolve it manually before migration.");
     }
     if (!walletIndex) {
       await wallets.createIndex({ userId: 1 }, { unique: true, name: "uniq_wallet_user" });
