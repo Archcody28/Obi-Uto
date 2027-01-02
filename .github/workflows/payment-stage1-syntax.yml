@@ -63,8 +63,10 @@ jobs:
           node --check src/services/paymentFulfillmentService.js
           node --check src/services/paymentFulfillmentQueue.js
           node --check src/services/paymentFulfillmentWorker.js
+          node --check src/services/paymentFulfillmentReconciliationService.js
           node --check test/paymentFulfillmentWorker.test.js
           node --check test/paymentFulfillmentWorkerMongo.integration.test.js
+          node --check test/paymentFulfillmentReconciliation.test.js
           node --check src/services/paymentFulfillmentWorker.js
           node --check test/paymentFulfillmentWorker.test.js
           node --check test/paymentFulfillmentQueue.test.js
