@@ -16,6 +16,13 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
     let result;
     try {
       await session.withTransaction(async () => {
+        let durableWorkItem = null;
+        if (PaymentFulfillment) {
+          durableWorkItem = await PaymentFulfillment.findOne(fulfillmentFilter).session(session);
+          if (!durableWorkItem || !durableWorkItem.operationId) {
+            throw new Error("Durable PaymentFulfillment claim is missing or stale; financial transaction aborted.");
+          }
+        }
         const existing = await PaymentEffect.findOne({ paymentId: payment._id, effectType }).session(session);
         if (existing) {
           await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
@@ -44,7 +51,10 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
           if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error("Invalid coin quantity; manual recovery is required.");
           const wallet = await UserCoinWallet.findOneAndUpdate(
             { userId: payment.userId },
-            { $inc: { coins: quantity, totalPurchased: quantity } },
+            {
+              $inc: { coins: quantity, totalPurchased: quantity },
+              ...(durableWorkItem ? { $addToSet: { appliedCreditOperations: durableWorkItem.operationId } } : {}),
+            },
             { new: true, upsert: true, session }
           );
           result = { message: "Coins credited", wallet };
