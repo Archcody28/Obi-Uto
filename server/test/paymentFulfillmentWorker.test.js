@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const createPaymentFulfillmentWorker = require("../src/services/paymentFulfillmentWorker");
 
-function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, retrySlotAvailable = true } = {}) {
+function fixture({ attemptCount = 0, effectExists = false, financialEffectExists = false, fulfillError = null, retrySlotAvailable = true } = {}) {
   const now = new Date("2027-01-02T10:00:00.000Z");
   const record = {
     _id: "fulfillment-1", paymentId: "payment-1", operationId: "operation-1", paymentType: "coins", status: "pending",
@@ -31,7 +31,7 @@ function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, 
     async updateMany() { return { modifiedCount: 0 }; },
   };
   const Payment = { async findById() { return { _id: "payment-1", userId: "user-1" }; } };
-  const UserCoinWallet = { async findOne() { return null; } };
+  const UserCoinWallet = { async findOne() { return financialEffectExists ? { _id: "wallet-1" } : null; } };
   const UserSubscription = { async findOne() { return null; } };
   const PaymentEffect = { async exists() { return effectExists; } };
   const WorkerState = {
@@ -98,4 +98,12 @@ test("safe retries cannot run before the fixed ten-minute due time", async () =>
   const result = await worker.processPayment("payment-1");
   assert.equal(result.status, "retry_scheduled");
   assert.equal(record.attemptCount, 1);
+});
+
+test("orphaned financial-effect marker prevents automatic retry even without a ledger row", async () => {
+  const { worker, record } = fixture({ financialEffectExists: true, fulfillError: new Error("transaction aborted") });
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "manual_review");
+  assert.equal(record.manualReview, true);
+  assert.equal(record.lastOutcome, "uncertain_outcome_manual_review");
 });
