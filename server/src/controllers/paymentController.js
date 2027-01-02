@@ -32,6 +32,7 @@ const fulfillPayment = createPaymentFulfillmentService({
 });const createPaymentFulfillmentWorker = require("../services/paymentFulfillmentWorker");
 const paymentFulfillmentWorker = createPaymentFulfillmentWorker({
   Payment,
+  PaymentEffect,
   PaymentFulfillment,
   fulfillPayment,
   workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `api-${process.pid}`,
@@ -322,7 +323,7 @@ exports.handleWebhook =
         });
       }
       await enqueueVerifiedPayment(payment);
-      const processed = await paymentFulfillmentWorker.processPayment(payment._id);
+      const processed = await paymentFulfillmentWorker.processPayment(payment._id, { gateway: "paystack-webhook" });
       if (processed.status !== "completed") {
         return res.status(503).json({ received: false, retryable: true, error: "Payment fulfillment is queued for controlled recovery" });
       }
