@@ -67,9 +67,31 @@ export const purchaseCoins = (data) =>
   startCheckout("coins", "/payments/coins", data);
 
 export const verifyPayment = async (reference) => {
-  const response = await client.get(
-    `/payments/verify/${encodeURIComponent(reference)}`
-  );
+  let response;
+  try {
+    response = await client.get(
+      `/payments/verify/${encodeURIComponent(reference)}`
+    );
+  } catch (error) {
+    // The backend emits this exact response only after Paystack reports a
+    // terminal failed status. Pending, timeout, and unknown outcomes retain
+    // their idempotency key and recovery mapping.
+    const failure = error?.response?.data;
+    if (error?.response?.status === 400 && failure?.message === "Payment not successful") {
+      const referenceKey = `${REFERENCE_KEY_PREFIX}:${reference}`;
+      try {
+        const requestStorageKey = await AsyncStorage.getItem(referenceKey);
+        if (requestStorageKey) await AsyncStorage.removeItem(requestStorageKey);
+        await AsyncStorage.removeItem(referenceKey);
+      } catch (_storageError) {
+        // A confirmed terminal failure remains terminal even if local cleanup fails.
+      }
+      const terminalError = new Error("Paystack confirmed that this payment failed.");
+      terminalError.terminalFailure = true;
+      throw terminalError;
+    }
+    throw error;
+  }
 
   if (response.data?.recoveryRequired || response.status === 202) {
     throw createRecoveryError(reference);
