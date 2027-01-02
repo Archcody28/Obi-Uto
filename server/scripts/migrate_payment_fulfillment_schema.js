@@ -229,6 +229,11 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
     "paymentfulfillments",
     { status: 1, nextAttemptAt: 1 },
     { name: "idx_payment_fulfillment_status_retry" }
+  );  await ensureIndex(
+    fulfillments,
+    "paymentfulfillments",
+    { status: 1, reconciledAt: 1, createdAt: 1 },
+    { name: "idx_payment_fulfillment_status_reconcile" }
   );
 
   const subscriptionIndexes = await subscriptions.listIndexes().toArray();
@@ -253,6 +258,8 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
     !index.unique && !index.sparse && !index.partialFilterExpression
   );  const fulfillmentRetryIndex = indexesForKey(fulfillmentIndexes, { status: 1, nextAttemptAt: 1 }).find((index) =>
     !index.unique && !index.sparse && !index.partialFilterExpression
+  );  const fulfillmentReconcileIndex = indexesForKey(fulfillmentIndexes, { status: 1, reconciledAt: 1, createdAt: 1 }).find((index) =>
+    !index.unique && !index.sparse && !index.partialFilterExpression
   );
   const subscriptionInfo = await db.listCollections({ name: "usersubscriptions" }, { nameOnly: false }).next();
   const fulfillmentInfo = await db.listCollections({ name: "paymentfulfillments" }, { nameOnly: false }).next();
@@ -269,6 +276,7 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
     !fulfillmentStatusIndex ||
     !fulfillmentLeaseIndex ||
     !fulfillmentRetryIndex ||
+    !fulfillmentReconcileIndex ||
     !containsJsonSchema(subscriptionInfo?.options?.validator, subscriptionValidator.$jsonSchema) ||
     !containsJsonSchema(fulfillmentInfo?.options?.validator, fulfillmentValidator.$jsonSchema)
   ) {
