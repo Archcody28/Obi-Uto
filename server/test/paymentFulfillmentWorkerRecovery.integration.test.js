@@ -41,7 +41,6 @@ test("durable worker retries a safe failure, commits once, and reconciles the co
         { unique: true, name: "uniq_payment_fulfillment_operation" }
       ),
       UserCoinWallet.collection.createIndex({ userId: 1 }, { unique: true, name: "uniq_wallet_user" }),
-      WorkerState.collection.createIndex({ _id: 1 }, { unique: true, name: "_id_" }),
     ]);
     await WorkerState.create({ _id: "global", activeRetryClaims: [], retryAttemptTimestamps: [] });
 
