@@ -60,6 +60,8 @@ jobs:
           node --check src/models/UserSubscription.js
           node --check src/models/UserCoinWallet.js
           node --check src/services/paymentFulfillmentService.js
+          node --check src/services/paymentFulfillmentQueue.js
+          node --check test/paymentFulfillmentQueue.test.js
           node --check test/paymentFulfillmentService.test.js
           node --check test/paymentFulfillmentMongo.integration.test.js
           node --check test/paymentFulfillmentSchema.test.js
