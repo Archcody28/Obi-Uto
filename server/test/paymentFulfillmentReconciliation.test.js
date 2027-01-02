@@ -103,3 +103,13 @@ test("reconciliation compare-and-set refuses to overwrite a newer worker snapsho
   const result = await service.reconcilePayment("payment-2");
   assert.equal(result.status, "stale_snapshot");
 });
+
+test("coin ledger remains authoritative when an old operation marker has aged out of the bounded wallet window", () => {
+  const result = classifyPaymentFulfillmentEvidence({
+    payment: { userId: "user-1", status: "success" },
+    workItem: { paymentType: "coins", operationId: "op-old", status: "completed" },
+    ledger: { effectType: "coin_credit" },
+    walletMarker: null,
+  });
+  assert.equal(result.rollup, "all_satisfied");
+});
