@@ -2,7 +2,7 @@
 
 ## Scope
 
-Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. The PurchaseIntent foundation now records immutable, server-priced purchase evidence before Payment creation and links that evidence to the Payment. The verification and webhook paths now persist durable PaymentFulfillment work items and invoke a fenced worker for the initial transactional effect. A1 safe-retry accounting and global retry caps are implemented, but no background retry scheduler, reconciliation scanner, or A2 manual-review operations are activated.
+Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. The PurchaseIntent foundation now records immutable, server-priced purchase evidence before Payment creation and links that evidence to the Payment. The verification and webhook paths now persist durable PaymentFulfillment work items and invoke a fenced worker for the initial transactional effect. A1 safe-retry accounting and global retry caps are implemented, and the background worker is scheduled after database contract verification. Reconciliation scanning and A2 manual-review operations remain inactive.
 
 The checkout path now:
 
@@ -60,7 +60,7 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 - No production database, Paystack request, deployment, or payment writer was operated as part of this branch work.
 - No automatic Paystack re-initialization is performed after a record may have reached Paystack.
 - A record left in `attempting` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
-- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. Successful fulfillment transitions a linked PurchaseIntent to `completed` in the same transaction. The A1 retry policy is enforced by the worker and global limiter, but scheduled background invocation is not enabled. No reconciliation executor or A2 manual-review runtime is included.
+- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. Successful fulfillment transitions a linked PurchaseIntent to `completed` in the same transaction. The A1 retry policy is enforced by the worker, shared limiter, and minute scheduler. No reconciliation executor or A2 manual-review runtime is included.
 
 
 ## PaymentFulfillment worker and retry foundation — limited activation
