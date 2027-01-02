@@ -1,4 +1,4 @@
-function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User }) {
+function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, PaymentFulfillment, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User }) {
   return async function fulfillPayment(payment, options = {}) {
     if (!payment?._id || !payment.userId) throw new Error("Persisted payment identity is required.");
     const effectType = payment.paymentType === "coins" ? "coin_credit" : payment.paymentType === "subscription" ? "subscription_activation" : null;
@@ -48,6 +48,16 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pur
             { $set: { status: "completed", statusUpdatedAt: new Date() } },
             { session }
           );
+        }
+        if (PaymentFulfillment) {
+          const fulfillmentUpdate = await PaymentFulfillment.updateOne(
+            { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
+            { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_committed", failureReason: null, leaseExpiresAt: null } },
+            { session }
+          );
+          if (fulfillmentUpdate.matchedCount !== 1) {
+            throw new Error("Durable PaymentFulfillment work item is missing or not eligible; financial transaction aborted.");
+          }
         }
       });
       return result;
