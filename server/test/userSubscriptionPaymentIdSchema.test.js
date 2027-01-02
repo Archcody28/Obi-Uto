@@ -13,10 +13,8 @@ test("UserSubscription paymentId is an optional Payment ObjectId", () => {
 });
 
 test("UserSubscription rejects array-valued paymentId before ObjectId casting", () => {
-  assert.throws(
-    () => new UserSubscription({ paymentId: [new mongoose.Types.ObjectId()] }),
-    /Cast to ObjectId failed/
-  );
+  const doc = new UserSubscription({ paymentId: [new mongoose.Types.ObjectId()] });
+  assert.ok(doc.validateSync().errors.paymentId);
 });
 
 test("UserSubscription declares a partial unique paymentId index", () => {

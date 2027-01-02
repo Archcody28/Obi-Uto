@@ -17,24 +17,28 @@ test("PaymentFulfillment schema compiles with the required identity and snapshot
 
 test("PaymentFulfillment requires scalar paymentId and operationId ObjectIds", () => {
   const missing = new PaymentFulfillment({ paymentType: "coins", amount: 100, reference: "ref-1" });
-  assert.ok(missing.validateSync().errors.paymentId);
-  assert.ok(missing.validateSync().errors.operationId);
+  const missingErrors = missing.validateSync().errors;
+  assert.ok(missingErrors.paymentId);
+  assert.ok(missingErrors.operationId);
 
   const id = new mongoose.Types.ObjectId();
-  assert.throws(() => new PaymentFulfillment({
+  const invalidPaymentId = new PaymentFulfillment({
     paymentId: [id],
     operationId: new mongoose.Types.ObjectId(),
     paymentType: "coins",
     amount: 100,
     reference: "ref-2",
-  }), /Cast to ObjectId failed/);
-  assert.throws(() => new PaymentFulfillment({
+  });
+  assert.ok(invalidPaymentId.validateSync().errors.paymentId);
+
+  const invalidOperationId = new PaymentFulfillment({
     paymentId: id,
     operationId: [new mongoose.Types.ObjectId()],
     paymentType: "coins",
     amount: 100,
     reference: "ref-2",
-  }), /Cast to ObjectId failed/);
+  });
+  assert.ok(invalidOperationId.validateSync().errors.operationId);
 });
 
 test("PaymentFulfillment enforces payment type and excludes rejected lifecycle state", () => {
@@ -44,7 +48,7 @@ test("PaymentFulfillment enforces payment type and excludes rejected lifecycle s
     amount: 100,
     reference: "ref-3",
   };
-  assert.ok(new PaymentFulfillment({ ...base, paymentType: "coins" }).validateSync() == null);
+  assert.equal(new PaymentFulfillment({ ...base, paymentType: "coins" }).validateSync(), undefined);
   assert.ok(new PaymentFulfillment({ ...base, paymentType: "other" }).validateSync().errors.paymentType);
   assert.ok(new PaymentFulfillment({ ...base, paymentType: "coins", status: "rejected" }).validateSync().errors.status);
 });
