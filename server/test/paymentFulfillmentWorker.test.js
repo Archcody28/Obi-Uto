@@ -5,7 +5,7 @@ const createPaymentFulfillmentWorker = require("../src/services/paymentFulfillme
 function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, retrySlotAvailable = true } = {}) {
   const now = new Date("2027-01-02T10:00:00.000Z");
   const record = {
-    _id: "fulfillment-1", paymentId: "payment-1", paymentType: "coins", status: "pending",
+    _id: "fulfillment-1", paymentId: "payment-1", operationId: "operation-1", paymentType: "coins", status: "pending",
     manualReview: false, attemptCount, claimGeneration: 0, createdAt: now,
   };
   const PaymentFulfillment = {
@@ -30,14 +30,16 @@ function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, 
     },
     async updateMany() { return { modifiedCount: 0 }; },
   };
-  const Payment = { async findById() { return { _id: "payment-1" }; } };
+  const Payment = { async findById() { return { _id: "payment-1", userId: "user-1" }; } };
+  const UserCoinWallet = { async findOne() { return null; } };
+  const UserSubscription = { async findOne() { return null; } };
   const PaymentEffect = { async exists() { return effectExists; } };
   const WorkerState = {
     async updateOne() { return { matchedCount: 1 }; },
     async findOneAndUpdate() { return retrySlotAvailable ? { _id: "global" } : null; },
   };
   const worker = createPaymentFulfillmentWorker({
-    Payment, PaymentEffect, PaymentFulfillment, WorkerState, workerId: "worker-test",
+    Payment, PaymentEffect, PaymentFulfillment, WorkerState, UserCoinWallet, UserSubscription, workerId: "worker-test",
     clock: () => new Date(now),
     fulfillPayment: async (_payment, options) => {
       if (fulfillError) throw fulfillError;
