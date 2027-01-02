@@ -12,7 +12,7 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
     await connection.dropDatabase();
     const WorkerState = connection.model("PaymentFulfillmentWorkerState", WorkerStateSchema);
     await WorkerState.create({ _id: "global", activeRetryClaims: [], retryAttemptTimestamps: [] });
-    const records = Array.from({ length: 6 }, (_, index) => ({
+    const records = Array.from({ length: 7 }, (_, index) => ({
       _id: `fulfillment-${index}`, paymentId: `payment-${index}`, paymentType: "coins",
       status: "in_progress", manualReview: false, attemptCount: 1, claimGeneration: 0,
       leaseExpiresAt: new Date(Date.now() - 1000), createdAt: new Date(),
@@ -51,10 +51,21 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
     });
     const results = await Promise.all(records.map((item) => worker.processPayment(item.paymentId)));
     assert.equal(results.filter((result) => result.status === "completed").length, 5);
-    assert.equal(results.filter((result) => result.status === "retry_deferred_by_global_cap").length, 1);
+    assert.equal(results.filter((result) => result.status === "retry_deferred_by_global_cap").length, 2);
     const state = await WorkerState.findById("global").lean();
     assert.equal(state.activeRetryClaims.length, 0);
     assert.equal(state.retryAttemptTimestamps.length, 5);
+
+    // Fill the remaining rolling-window budget. The 31st retry reservation
+    // must be deferred even though no retry is currently active.
+    await WorkerState.updateOne(
+      { _id: "global" },
+      { $push: { retryAttemptTimestamps: { $each: Array.from({ length: 25 }, (_, index) => ({ token: "window-fill-" + index, at: new Date() })) } } }
+    );
+    const deferred = records.find((item) => item.status === "in_progress");
+    const rateLimited = await worker.processPayment(deferred.paymentId);
+    assert.equal(rateLimited.status, "retry_deferred_by_global_cap");
+    assert.equal(deferred.attemptCount, 1);
   } finally {
     await connection.dropDatabase();
     await connection.close();
