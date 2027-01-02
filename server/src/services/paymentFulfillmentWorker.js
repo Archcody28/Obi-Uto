@@ -81,12 +81,32 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     }
   }
 
+  async function markExhaustedClaims(filter = {}) {
+    const now = clock();
+    await PaymentFulfillment.updateMany(
+      {
+        ...filter,
+        status: { $in: ["pending", "failed", "in_progress"] },
+        manualReview: { $ne: true },
+        attemptCount: { $gte: 3 },
+        $or: [
+          { status: "pending" },
+          { status: "failed", nextAttemptAt: { $lte: now } },
+          { status: "in_progress", leaseExpiresAt: { $lte: now } },
+        ],
+      },
+      { $set: { status: "manual_review", manualReview: true, lastOutcome: "safe_failure_attempt_limit_reached", leaseExpiresAt: null, nextAttemptAt: null } }
+    );
+  }
   async function processPayment(paymentId, fulfillmentOptions = {}) {
     if (!paymentId) throw new Error("paymentId is required.");
     const current = await PaymentFulfillment.findOne({ paymentId }).lean();
     if (!current) throw new Error("Durable PaymentFulfillment work item does not exist.");
     if (current.status === "completed") return { status: "completed", paymentId };
     if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };
+    await markExhaustedClaims({ _id: current._id });
+    const refreshed = await PaymentFulfillment.findById(current._id).lean();
+    if (refreshed?.status === "manual_review") return { status: "manual_review", paymentId };
     const workItem = await claim({ _id: current._id });
     if (!workItem) {
       const latest = await PaymentFulfillment.findById(current._id).lean();
@@ -96,6 +116,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
   }
 
   async function processNext() {
+    await markExhaustedClaims();
     const workItem = await claim({});
     if (!workItem) return null;
     return processClaimed(workItem);
