@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 
+function rejectObjectIdArray(path) {
+  return function scalarObjectId(value) {
+    if (Array.isArray(value)) {
+      throw new mongoose.Error.CastError("ObjectId", value, path);
+    }
+    return value;
+  };
+}
+
 const schema = new mongoose.Schema(
   {
     paymentId: {
@@ -7,11 +16,13 @@ const schema = new mongoose.Schema(
       ref: "Payment",
       required: true,
       immutable: true,
+      set: rejectObjectIdArray("paymentId"),
     },
     operationId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       immutable: true,
+      set: rejectObjectIdArray("operationId"),
     },
     paymentType: {
       type: String,
@@ -65,8 +76,6 @@ const schema = new mongoose.Schema(
   { timestamps: true, autoIndex: false }
 );
 
-// These are schema declarations only. Production index creation belongs to a
-// separately controlled migration; application startup must remain read-only.
 schema.index({ paymentId: 1 }, { unique: true, name: "uniq_payment_fulfillment_payment" });
 schema.index({ operationId: 1 }, { unique: true, name: "uniq_payment_fulfillment_operation" });
 

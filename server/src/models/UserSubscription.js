@@ -1,6 +1,13 @@
 const mongoose =
   require("mongoose");
 
+function rejectPaymentIdArray(value) {
+  if (Array.isArray(value)) {
+    throw new mongoose.Error.CastError("ObjectId", value, "paymentId");
+  }
+  return value;
+}
+
 const schema =
   new mongoose.Schema(
     {
@@ -15,14 +22,7 @@ const schema =
       paymentId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "Payment",
-        validate: {
-          validator(value) {
-            return value == null || (
-              !Array.isArray(value) && mongoose.isValidObjectId(value)
-            );
-          },
-          message: "paymentId must be a scalar Payment ObjectId.",
-        },
+        set: rejectPaymentIdArray,
       },
 
       planId: {
@@ -52,8 +52,6 @@ const schema =
     }
   );
 
-// Schema declaration only. The controlled migration must enforce scalar
-// integrity with a collection validator before activating this partial index.
 schema.index(
   { paymentId: 1 },
   {

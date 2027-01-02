@@ -20,14 +20,21 @@ test("PaymentFulfillment requires scalar paymentId and operationId ObjectIds", (
   assert.ok(missing.validateSync().errors.paymentId);
   assert.ok(missing.validateSync().errors.operationId);
 
-  const invalid = new PaymentFulfillment({
-    paymentId: ["not-an-object-id"],
+  const id = new mongoose.Types.ObjectId();
+  assert.throws(() => new PaymentFulfillment({
+    paymentId: [id],
     operationId: new mongoose.Types.ObjectId(),
     paymentType: "coins",
     amount: 100,
     reference: "ref-2",
-  });
-  assert.ok(invalid.validateSync().errors.paymentId);
+  }), /Cast to ObjectId failed/);
+  assert.throws(() => new PaymentFulfillment({
+    paymentId: id,
+    operationId: [new mongoose.Types.ObjectId()],
+    paymentType: "coins",
+    amount: 100,
+    reference: "ref-2",
+  }), /Cast to ObjectId failed/);
 });
 
 test("PaymentFulfillment enforces payment type and excludes rejected lifecycle state", () => {
