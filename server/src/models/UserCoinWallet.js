@@ -27,8 +27,8 @@ const schema =
         default: 0,
       },
 
-      // Stable PaymentFulfillment.operationId markers. Runtime credit logic
-      // will consume these in its separately approved implementation phase.
+      // Bounded recent PaymentFulfillment.operationId markers. Runtime keeps only
+      // the latest 256; the durable PaymentEffect ledger remains authoritative.
       appliedCreditOperations: {
         type: [mongoose.Schema.Types.ObjectId],
         default: [],
