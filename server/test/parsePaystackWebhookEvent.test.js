@@ -26,3 +26,25 @@ test("accepts an already parsed object for isolated controller integrations", ()
   const event = { event: "charge.success", data: { reference: "ref" } };
   assert.equal(parsePaystackWebhookEvent(event), event);
 });
+
+test("rejects charge.success events without complete transaction data", () => {
+  assert.throws(() => parsePaystackWebhookEvent(Buffer.from(JSON.stringify({
+    event: "charge.success",
+    data: { reference: "ref", status: "success" },
+  }))));
+  assert.throws(() => parsePaystackWebhookEvent({
+    event: "charge.success",
+    data: { reference: "", status: "success", amount: 100 },
+  }));
+});
+
+test("accepts other named event types without charge data", () => {
+  assert.equal(
+    parsePaystackWebhookEvent(Buffer.from(JSON.stringify({ event: "transfer.success" }))).event,
+    "transfer.success"
+  );
+});
+
+test("rejects payloads without an event name", () => {
+  assert.throws(() => parsePaystackWebhookEvent(Buffer.from("{}")));
+});
