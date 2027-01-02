@@ -19,7 +19,13 @@ An ambiguous initialization returns a recovery response with the existing mercha
 
 ## Focused verification
 
-From the `server` directory, run `npm run test:payment-stage1` to exercise persistence ordering, idempotent reuse, conflicting request rejection, ambiguous-outcome handling, durable queueing, worker claim fencing, safe retry classification, and global retry caps; MongoDB integration tests run against a replica set. The GitHub Actions workflow also runs these tests and JavaScript syntax checks.
+From the `server` directory, run `npm run test:payment-stage1` to exercise persistence ordering, idempotent reuse, conflicting request rejection, ambiguous-outcome handling, raw webhook payload parsing, modern and legacy Paystack signature verification, durable queueing, worker claim fencing, safe retry classification, and global retry caps; MongoDB integration tests run against a replica set. The GitHub Actions workflow also runs these tests and JavaScript syntax checks.
+
+## Paystack webhook signing configuration
+
+The webhook accepts Paystack's modern timestamped `Paystack-Signature` header when `PAYSTACK_WEBHOOK_SIGNING_SECRETS` is configured with one or more comma-separated signing secrets (`whsec_...`). Keep both old and new signing secrets in this variable during Paystack's documented rotation overlap. Modern signatures are checked against the exact raw request bytes and a 300-second timestamp tolerance. Once the modern header is present, an invalid modern signature is never accepted through the legacy path.
+
+Until Paystack sends `Paystack-Signature` for the relevant test/live mode, the endpoint continues to verify the deprecated `X-Paystack-Signature` using `PAYSTACK_SECRET_KEY`. Generate and configure separate signing secrets for test and live modes in the Paystack Dashboard. Do not remove the Paystack secret key until the modern header is observed and verified in both relevant environments.
 
 ## Controlled database migration
 
@@ -45,7 +51,7 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
 
 The migration also installs the unique sparse `usersubscriptions.paymentId` index and the unique `paymenteffects(paymentId, effectType)` ledger index after duplicate preflight checks. Both steps are resumable: rerunning verifies existing exact definitions and creates only missing indexes. Startup verification checks all required indexes read-only.
 
-The verification/webhook path first persists a `PaymentFulfillment` work item. The worker claims it with a monotonically increasing claim generation and lease. The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, `Payment.status=success`, and the work-item completion together. Coin credits also persist the immutable work-item `operationId` in a bounded `UserCoinWallet.appliedCreditOperations` window (latest 256 markers) in that transaction; the durable `PaymentEffect` ledger remains authoritative so the wallet document cannot grow without bound. An orphan marker or subscription record without its ledger is treated as uncertain and is not retried automatically. A stale worker generation cannot commit the effect transaction. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
+The verification path first persists a `PaymentFulfillment` work item and invokes the worker for immediate processing. The webhook path verifies the provider signature, persists the same durable work item, and acknowledges Paystack promptly; the scheduled worker processes the item asynchronously. The worker claims it with a monotonically increasing claim generation and lease. The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, `Payment.status=success`, and the work-item completion together. Coin credits also persist the immutable work-item `operationId` in a bounded `UserCoinWallet.appliedCreditOperations` window (latest 256 markers) in that transaction; the durable `PaymentEffect` ledger remains authoritative so the wallet document cannot grow without bound. An orphan marker or subscription record without its ledger is treated as uncertain and is not retried automatically. A stale worker generation cannot commit the effect transaction. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
 
 The migrations fail closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, duplicate subscription payment links, duplicate effect ledger rows, duplicate PurchaseIntent identities, duplicate Payment-to-PurchaseIntent links, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
 
@@ -65,13 +71,7 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 
 ## PaymentFulfillment worker and retry foundation — limited activation
 
-The branch now contains a durable PaymentFulfillment queue, payment-linked subscription attribution, a stable UserCoinWallet.appliedCreditOperations marker field, and a fenced worker. The worker is invoked synchronously after successful provider verification/webhook validation:
-
-- No fulfillment record is created by the checkout, verification, or webhook paths.
-- No scanner, worker, lease claimant, reconciliation executor, retry scheduler, or operator tooling is active.
-- PaymentFulfillment.operationId must be supplied by a future creation service; the schema does not invent purchase eligibility.
-- Historical payments without trustworthy linked purchase-time evidence remain ineligible for automatic fulfillment.
-- The rejected state is intentionally absent from the fulfillment lifecycle.
+The branch contains a durable PaymentFulfillment queue, payment-linked subscription attribution, a stable UserCoinWallet.appliedCreditOperations marker field, and a fenced worker. Checkout creates no fulfillment work item. Successful provider verification persists a work item and invokes the worker; a verified Paystack webhook persists the same work item and returns HTTP 200 promptly, leaving the scheduled worker to apply the financial effect asynchronously. Duplicate delivery converges on the unique paymentId work item. The scheduled worker, lease claimant, retry scheduler, and reconciliation scanner are active after startup database-contract verification; A2 operator tooling and manual-review workflow remain inactive. Historical payments without trustworthy linked purchase-time evidence remain ineligible for automatic fulfillment. The rejected state is intentionally absent from the fulfillment lifecycle.
 
 The controlled schema migration is separate from application startup. After Stage 1 has been migrated and verified, and only after every Payment writer has been stopped, the operator may run:
 
