@@ -83,6 +83,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(persistedPayment.status, "success");
     assert.equal((await PurchaseIntent.findById(purchaseIntent._id).lean()).status, "completed");
     const durableWork = await PaymentFulfillment.findOne({ paymentId }).lean();
+    assert.ok(wallet.appliedCreditOperations.some((id) => String(id) === String(durableWork.operationId)));
     assert.equal(durableWork.status, "completed");
     assert.ok(durableWork.completedAt);
 
