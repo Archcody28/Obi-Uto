@@ -66,7 +66,7 @@ async function verifyPaymentStage1DatabaseContract() {
   const wallets = await db.collection("usercoinwallets").listIndexes().toArray();
   if (!subscriptions.some((i) => i.name === "uniq_subscription_payment" && i.unique === true && i.sparse === true && JSON.stringify(i.key) === JSON.stringify({ paymentId: 1 }))) throw new Error("Payment fulfillment contract missing: subscription payment uniqueness index.");
   if (!effects.some((i) => i.name === "uniq_payment_effect" && i.unique === true && JSON.stringify(i.key) === JSON.stringify({ paymentId: 1, effectType: 1 }))) throw new Error("Payment fulfillment contract missing: payment effect uniqueness index.");
-  if (!wallets.some((i) => i.name === "uniq_wallet_user" && i.unique === true && JSON.stringify(i.key) === JSON.stringify({ userId: 1 }))) throw new Error("Payment fulfillment contract missing: wallet user uniqueness index.");
+  if (!wallets.some((i) => i.unique === true && JSON.stringify(i.key) === JSON.stringify({ userId: 1 }))) throw new Error("Payment fulfillment contract missing: wallet user uniqueness index.");
 
   const paymentSchema = findPaymentJsonSchema(
     collectionInfo.options?.validator
