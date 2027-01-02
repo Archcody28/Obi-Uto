@@ -97,6 +97,28 @@ async function verifyPaymentStage1DatabaseContract() {
     throw new Error("PurchaseIntent database contract missing or invalid: required unique indexes are not verified.");
   }
 
+  const paymentLinkIndex = (await db.collection("payments").listIndexes().toArray()).find((index) =>
+    index.name === "uniq_payment_purchase_intent" &&
+    index.unique === true &&
+    index.sparse === true &&
+    JSON.stringify(index.key) === JSON.stringify({ purchaseIntentId: 1 })
+  );
+  const intentValidator = intentInfo.options?.validator;
+  const hasIntentSchema = (node) => {
+    if (!node || typeof node !== "object") return false;
+    const schema = node.$jsonSchema;
+    if (
+      Array.isArray(schema?.required) &&
+      ["userId", "requestId", "paymentId", "paymentType", "amount", "currency", "reference", "purchaseSnapshot", "status"].every((field) => schema.required.includes(field)) &&
+      schema.properties?.userId?.bsonType === "objectId" &&
+      schema.properties?.paymentId?.bsonType === "objectId"
+    ) return true;
+    return Object.values(node).some(hasIntentSchema);
+  };
+  if (!paymentLinkIndex || !hasIntentSchema(intentValidator)) {
+    throw new Error("PurchaseIntent database contract missing or invalid: payment linkage or collection validator is not verified.");
+  }
+
   const paymentSchema = findPaymentJsonSchema(
     collectionInfo.options?.validator
   );
