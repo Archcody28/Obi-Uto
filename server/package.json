@@ -10,7 +10,7 @@
     "migrate:payment-stage1": "node scripts/migrate_payment_stage1.js",
     "migrate:payment-fulfillment-schema": "node scripts/migrate_payment_fulfillment_schema.js",
     "migrate:purchase-intent": "node scripts/migrate_purchase_intent_schema.js",
-    "test:payment-stage1": "node --test test/paymentInitializationService.test.js test/paymentFulfillmentService.test.js test/paymentFulfillmentQueue.test.js test/paymentFulfillmentWorker.test.js test/paymentFulfillmentWorkerMongo.integration.test.js test/paymentFulfillmentMongo.integration.test.js",
+    "test:payment-stage1": "node --test test/paymentInitializationService.test.js test/paymentFulfillmentService.test.js test/paymentFulfillmentQueue.test.js test/paymentFulfillmentWorker.test.js test/paymentFulfillmentWorkerMongo.integration.test.js test/paymentFulfillmentReconciliation.test.js test/paymentFulfillmentMongo.integration.test.js",
     "test:payment-schema": "node --test test/paymentFulfillmentSchema.test.js test/userSubscriptionPaymentIdSchema.test.js test/paymentFulfillmentSchemaMigration.integration.test.js test/purchaseIntentSchema.test.js test/purchaseIntentMigration.integration.test.js test/purchaseIntentInitializationService.test.js"
   },
   "dependencies": {
