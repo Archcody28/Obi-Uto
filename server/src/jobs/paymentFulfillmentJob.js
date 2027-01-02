@@ -31,42 +31,61 @@ const worker = createPaymentFulfillmentWorker({
   workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `job-${process.pid}`,
 });
 
-let task = null;
-let running = false;
+let initialTask = null;
+let retryTask = null;
+let initialRunning = false;
+let retryRunning = false;
 
-async function runCycle() {
-  if (running) return;
-  running = true;
+async function runInitialCycle() {
+  if (initialRunning) return;
+  initialRunning = true;
   try {
-    const initial = await worker.processNext();
-    if (initial && initial.status !== "completed") {
-      console.warn("Payment fulfillment initial work requires attention:", initial.status);
-    }
-    const retry = await worker.processNextRetry();
-    if (retry && retry.status !== "completed" && retry.status !== "failed") {
-      console.warn("Payment fulfillment retry requires attention:", retry.status);
+    const result = await worker.processNext();
+    if (result && result.status !== "completed") {
+      console.warn("Payment fulfillment initial work requires attention:", result.status);
     }
   } catch (error) {
-    console.error("Payment fulfillment worker cycle failed:", error.message);
+    console.error("Payment fulfillment initial worker cycle failed:", error.message);
   } finally {
-    running = false;
+    initialRunning = false;
   }
+}
+
+async function runRetryCycle() {
+  if (retryRunning) return;
+  retryRunning = true;
+  try {
+    const result = await worker.processNextRetry();
+    if (result && result.status !== "completed" && result.status !== "failed") {
+      console.warn("Payment fulfillment retry requires attention:", result.status);
+    }
+  } catch (error) {
+    console.error("Payment fulfillment retry worker cycle failed:", error.message);
+  } finally {
+    retryRunning = false;
+  }
+}
+
+async function runCycle() {
+  await runInitialCycle();
+  await runRetryCycle();
 }
 
 function startPaymentFulfillmentJob() {
-  if (task) return task;
+  if (initialTask || retryTask) return { initialTask, retryTask };
   // Database connection and read-only contract verification must complete before start.
-  task = cron.schedule("* * * * *", runCycle);
+  initialTask = cron.schedule("* * * * *", runInitialCycle);
+  retryTask = cron.schedule("*/5 * * * * *", runRetryCycle);
   runCycle();
-  console.log("Payment fulfillment worker scheduled (one initial item and one due retry per minute).");
-  return task;
+  console.log("Payment fulfillment worker scheduled (initial scan every minute; retry scan every five seconds).");
+  return { initialTask, retryTask };
 }
 
 function stopPaymentFulfillmentJob() {
-  if (task) {
-    task.stop();
-    task = null;
-  }
+  if (initialTask) initialTask.stop();
+  if (retryTask) retryTask.stop();
+  initialTask = null;
+  retryTask = null;
 }
 
-module.exports = { startPaymentFulfillmentJob, stopPaymentFulfillmentJob, runCycle };
+module.exports = { startPaymentFulfillmentJob, stopPaymentFulfillmentJob, runCycle, runInitialCycle, runRetryCycle };
