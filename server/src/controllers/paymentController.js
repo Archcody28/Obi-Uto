@@ -1,4 +1,3 @@
-const crypto = require("crypto");
 const parsePaystackWebhookEvent = require("../services/parsePaystackWebhookEvent");
 const verifyPaystackWebhookSignature = require("../services/verifyPaystackWebhookSignature");
 
