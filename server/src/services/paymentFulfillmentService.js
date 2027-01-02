@@ -16,7 +16,8 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
               { $set: { status: "completed", statusUpdatedAt: new Date() } },
               { session }
             );
-          }          if (PaymentFulfillment) {
+          }
+          if (PaymentFulfillment) {
             const fulfillmentUpdate = await PaymentFulfillment.updateOne(
               { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
               { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_already_committed", failureReason: null, leaseExpiresAt: null } },
