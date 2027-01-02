@@ -87,5 +87,6 @@ schema.index({ operationId: 1 }, { unique: true, name: "uniq_payment_fulfillment
 schema.index({ status: 1 }, { name: "idx_payment_fulfillment_status" });
 schema.index({ status: 1, leaseExpiresAt: 1 }, { name: "idx_payment_fulfillment_status_lease" });
 schema.index({ status: 1, nextAttemptAt: 1 }, { name: "idx_payment_fulfillment_status_retry" });
+schema.index({ status: 1, reconciledAt: 1, createdAt: 1 }, { name: "idx_payment_fulfillment_status_reconcile" });
 
 module.exports = mongoose.model("PaymentFulfillment", schema);
