@@ -16,6 +16,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
 
     const Payment = connection.model("Payment", require("../src/models/Payment").schema);
     const PaymentEffect = connection.model("PaymentEffect", require("../src/models/PaymentEffect").schema);
+    const PurchaseIntent = connection.model("PurchaseIntent", require("../src/models/PurchaseIntent").schema);
     const UserCoinWallet = connection.model("UserCoinWallet", require("../src/models/UserCoinWallet").schema);
     const UserSubscription = connection.model("UserSubscription", require("../src/models/UserSubscription").schema);
     const SubscriptionPlan = connection.model("SubscriptionPlan", require("../src/models/SubscriptionPlan").schema);
@@ -31,13 +32,26 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     const userId = new mongoose.Types.ObjectId();
     const paymentId = new mongoose.Types.ObjectId();
     await User.create({ _id: userId, name: "Integration User", email: userId + "@example.test", password: "test-only" });
+    const purchaseIntent = await PurchaseIntent.create({
+      userId,
+      requestId: "integration-purchase-" + paymentId,
+      paymentId,
+      paymentType: "coins",
+      amount: 1000,
+      currency: "NGN",
+      coinsPurchased: 250,
+      reference: "integration_" + paymentId,
+      purchaseSnapshot: { productType: "coins", coinsPurchased: 250, amount: 1000, currency: "NGN" },
+      status: "initialized",
+    });
     const payment = await Payment.create({
-      _id: paymentId, userId, amount: 1000, reference: "integration_" + paymentId,
+      _id: paymentId, userId, purchaseIntentId: purchaseIntent._id,
+      amount: 1000, reference: "integration_" + paymentId,
       status: "pending", paymentType: "coins", coinsPurchased: 250,
     });
 
     const fulfill = createPaymentFulfillmentService({
-      mongoose: connection, Payment, PaymentEffect, UserSubscription, SubscriptionPlan, UserCoinWallet, User,
+      mongoose: connection, Payment, PaymentEffect, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User,
     });
 
     const outcomes = await Promise.allSettled([fulfill(payment), fulfill(payment)]);
@@ -54,6 +68,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(wallet?.totalPurchased, 250);
     assert.equal(effects, 1);
     assert.equal(persistedPayment.status, "success");
+    assert.equal((await PurchaseIntent.findById(purchaseIntent._id).lean()).status, "completed");
 
     // A subscription fulfillment must atomically persist its subscription,
     // premium account state, effect ledger, and successful payment status.
