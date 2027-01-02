@@ -27,6 +27,7 @@ jobs:
         run: |
           node --check src/models/Payment.js
           node --check src/models/PaymentEffect.js
+          node --check src/models/UserCoinWallet.js
           node --check src/services/paymentFulfillmentService.js
           node --check test/paymentFulfillmentService.test.js
           node --check src/services/paystackService.js
