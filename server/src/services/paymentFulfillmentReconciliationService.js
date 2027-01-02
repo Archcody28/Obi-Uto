@@ -7,7 +7,8 @@ function classifyPaymentFulfillmentEvidence({ payment, workItem, ledger, walletM
   if (workItem.paymentType === "coins") {
     financialEffectState = walletMarker ? "satisfied" : "missing";
   } else if (subscription) {
-    const matches = String(subscription.userId) === String(payment.userId) &&
+    const matches = !subscription.multiple &&
+      String(subscription.userId) === String(payment.userId) &&
       String(subscription.planId) === String(workItem.planId);
     financialEffectState = matches ? "satisfied" : "uncertain";
   }
@@ -56,13 +57,15 @@ function createPaymentFulfillmentReconciliationService({ mongoose, Payment, Paym
         const payment = await Payment.findById(paymentId).session(session).lean();
         if (!workItem || !payment) throw new Error("Payment or PaymentFulfillment record is missing; reconciliation cannot infer missing evidence.");
         const expectedEffectType = workItem.paymentType === "coins" ? "coin_credit" : "subscription_activation";
-        const ledger = await PaymentEffect.findOne({ paymentId, effectType: expectedEffectType }).session(session).lean();
+        const ledgerRows = await PaymentEffect.find({ paymentId }).session(session).lean();
+        const ledger = ledgerRows.length > 1 ? { effectType: "multiple" } : ledgerRows[0] || null;
         let walletMarker = null;
         let subscription = null;
         if (workItem.paymentType === "coins") {
           walletMarker = await UserCoinWallet.findOne({ userId: payment.userId, appliedCreditOperations: workItem.operationId }).session(session).select("_id").lean();
         } else {
-          subscription = await UserSubscription.findOne({ paymentId }).session(session).lean();
+          const subscriptionRows = await UserSubscription.find({ paymentId }).session(session).lean();
+          subscription = subscriptionRows.length > 1 ? { multiple: true } : subscriptionRows[0] || null;
         }
         snapshot = { workItem, ...classifyPaymentFulfillmentEvidence({ payment, workItem, ledger, walletMarker, subscription }) };
       }, { readConcern: { level: "snapshot" }, readPreference: "primary" });
