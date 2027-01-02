@@ -26,6 +26,7 @@ function validateEvent(event) {
       !data || typeof data !== "object" || Array.isArray(data) ||
       typeof data.reference !== "string" || data.reference.length === 0 ||
       typeof data.status !== "string" ||
+      typeof data.currency !== "string" || data.currency.length !== 3 ||
       !Number.isSafeInteger(data.amount) || data.amount <= 0
     ) {
       throw new Error("Paystack charge.success payload is incomplete.");
