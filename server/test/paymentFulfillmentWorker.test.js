@@ -39,8 +39,8 @@ function fixture({ attemptCount = 0, effectExists = false, financialEffectExists
   const PaymentEffect = { async exists() { return effectExists; } };
   const releasedRetrySlots = [];
   const WorkerState = {
-    async updateOne(filter) {
-      if (filter["activeRetryClaims.token"]) releasedRetrySlots.push(filter["activeRetryClaims.token"]);
+    async updateOne(_filter, update) {
+      if (update.$pull?.activeRetryClaims?.token) releasedRetrySlots.push(update.$pull.activeRetryClaims.token);
       return { matchedCount: 1 };
     },
     async findOneAndUpdate() { return retrySlotAvailable ? { _id: "global" } : null; },
