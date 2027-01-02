@@ -26,6 +26,13 @@ const schema =
         type: Number,
         default: 0,
       },
+
+      // Stable PaymentFulfillment.operationId markers. Runtime credit logic
+      // will consume these in its separately approved implementation phase.
+      appliedCreditOperations: {
+        type: [mongoose.Schema.Types.ObjectId],
+        default: [],
+      },
     },
     {
       timestamps: true,
@@ -38,4 +45,3 @@ module.exports =
     "UserCoinWallet",
     schema
   );
-  
