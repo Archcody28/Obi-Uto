@@ -1,6 +1,6 @@
 const crypto = require("crypto");
-function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, WorkerState, fulfillPayment, workerId, leaseMs = 600000, clock = () => new Date() }) {
-  if (!Payment || !PaymentEffect || !PaymentFulfillment || !WorkerState || typeof fulfillPayment !== "function") {
+function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, WorkerState, UserCoinWallet, UserSubscription, fulfillPayment, workerId, leaseMs = 600000, clock = () => new Date() }) {
+  if (!Payment || !PaymentEffect || !PaymentFulfillment || !WorkerState || !UserCoinWallet || !UserSubscription || typeof fulfillPayment !== "function") {
     throw new Error("Payment, PaymentFulfillment and fulfillPayment dependencies are required.");
   }
   if (!workerId || typeof workerId !== "string") throw new Error("A stable workerId is required.");
@@ -96,14 +96,31 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       const now = clock();
       const effectType = workItem.paymentType === "coins" ? "coin_credit" : "subscription_activation";
       let effectExists = true;
-      let lookupCertain = false;
+      let ledgerLookupCertain = false;
+      let financialEffectExists = true;
+      let effectLookupCertain = false;
       try {
         effectExists = Boolean(await PaymentEffect.exists({ paymentId: workItem.paymentId, effectType }));
-        lookupCertain = true;
+        ledgerLookupCertain = true;
       } catch (_error) {
-        lookupCertain = false;
+        ledgerLookupCertain = false;
       }
-      const safeFailure = lookupCertain && !effectExists;
+      try {
+        const paymentEvidence = await Payment.findById(workItem.paymentId);
+        if (!paymentEvidence) throw new Error("Payment evidence is missing.");
+        if (workItem.paymentType === "coins") {
+          financialEffectExists = Boolean(await UserCoinWallet.findOne({
+            userId: paymentEvidence.userId,
+            appliedCreditOperations: workItem.operationId,
+          }));
+        } else {
+          financialEffectExists = Boolean(await UserSubscription.findOne({ paymentId: workItem.paymentId }));
+        }
+        effectLookupCertain = true;
+      } catch (_error) {
+        effectLookupCertain = false;
+      }
+      const safeFailure = ledgerLookupCertain && effectLookupCertain && !effectExists && !financialEffectExists;
       const exhausted = workItem.attemptCount >= 3;
       const manualReview = !safeFailure || exhausted;
       const reason = String(error?.message || "Unknown fulfillment worker error").slice(0, 1000);
