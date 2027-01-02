@@ -201,6 +201,16 @@ exports.verifyCheckout =
       }
       if (data.status !== "success") {
         if (data.status === "failed") {
+          // Never downgrade a payment whose financial effects have already
+          // committed. A later contradictory gateway response is an
+          // investigation case, not permission to reverse local fulfillment.
+          if (payment.status === "success") {
+            return res.status(202).json({
+              message: "Gateway failure conflicts with completed payment; manual investigation required",
+              reference,
+              recoveryRequired: true,
+            });
+          }
           payment.status = "failed";
           await payment.save();
           return res.status(400).json({ message: "Payment not successful" });
