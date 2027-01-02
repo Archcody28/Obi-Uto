@@ -1,10 +1,30 @@
-function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, fulfillPayment, workerId, leaseMs = 600000, clock = () => new Date() }) {
-  if (!Payment || !PaymentEffect || !PaymentFulfillment || typeof fulfillPayment !== "function") {
+const crypto = require("crypto");
+function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, WorkerState, fulfillPayment, workerId, leaseMs = 600000, clock = () => new Date() }) {
+  if (!Payment || !PaymentEffect || !PaymentFulfillment || !WorkerState || typeof fulfillPayment !== "function") {
     throw new Error("Payment, PaymentFulfillment and fulfillPayment dependencies are required.");
   }
   if (!workerId || typeof workerId !== "string") throw new Error("A stable workerId is required.");
   if (leaseMs !== 600000) throw new Error("The approved recovery interval is fixed at 10 minutes.");
 
+  async function acquireRetrySlot() {
+    const now = clock();
+    const token = crypto.randomUUID();
+    const windowStart = new Date(now.getTime() - 600000);
+    await WorkerState.updateOne({ _id: "global" }, { $pull: { activeRetryClaims: { leaseExpiresAt: { $lte: now } }, retryAttemptTimestamps: { $lte: windowStart } } });
+    const acquired = await WorkerState.findOneAndUpdate(
+      { _id: "global", $expr: { $and: [
+        { $lt: [{ $size: { $ifNull: ["$activeRetryClaims", []] } }, 5] },
+        { $lt: [{ $size: { $ifNull: ["$retryAttemptTimestamps", []] } }, 30] },
+      ] } },
+      { $push: { activeRetryClaims: { token, leaseExpiresAt: new Date(now.getTime() + leaseMs) }, retryAttemptTimestamps: now } },
+      { new: true }
+    );
+    return acquired ? token : null;
+  }
+
+  async function releaseRetrySlot(token) {
+    if (token) await WorkerState.updateOne({ _id: "global" }, { $pull: { activeRetryClaims: { token } } });
+  }
   async function claim(filter) {
     const now = clock();
     return PaymentFulfillment.findOneAndUpdate(
@@ -34,7 +54,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     );
   }
 
-  async function processClaimed(workItem, fulfillmentOptions = {}) {
+  async function processClaimed(workItem, fulfillmentOptions = {}, retryToken = null) {
     const claimToken = { claimGeneration: workItem.claimGeneration, claimedBy: workerId };
     try {
       const payment = await Payment.findById(workItem.paymentId);
@@ -44,6 +64,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       if (!current || current.status !== "completed" || current.claimGeneration !== claimToken.claimGeneration) {
         throw new Error("Fulfillment transaction returned without a matching completed claim generation.");
       }
+      await releaseRetrySlot(retryToken);
       return { status: "completed", paymentId: workItem.paymentId, result };
     } catch (error) {
       const now = clock();
@@ -76,6 +97,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
         }
       );
       const latest = await PaymentFulfillment.findById(workItem._id).lean();
+      await releaseRetrySlot(retryToken);
       if (latest?.status === "completed") return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
       return { status: latest?.status || "manual_review", paymentId: workItem.paymentId, error: reason, retryAt: latest?.nextAttemptAt || null };
     }
@@ -107,22 +129,40 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     await markExhaustedClaims({ _id: current._id });
     const refreshed = await PaymentFulfillment.findById(current._id).lean();
     if (refreshed?.status === "manual_review") return { status: "manual_review", paymentId };
+    const isRetry = current.attemptCount > 0;
+    const retryToken = isRetry ? await acquireRetrySlot() : null;
+    if (isRetry && !retryToken) return { status: "retry_deferred_by_global_cap", paymentId };
     const workItem = await claim({ _id: current._id });
     if (!workItem) {
+      await releaseRetrySlot(retryToken);
       const latest = await PaymentFulfillment.findById(current._id).lean();
       return { status: latest?.status || "busy", paymentId };
     }
-    return processClaimed(workItem, fulfillmentOptions);
+    return processClaimed(workItem, fulfillmentOptions, retryToken);
   }
 
   async function processNext() {
-    await markExhaustedClaims();
-    const workItem = await claim({});
-    if (!workItem) return null;
-    return processClaimed(workItem);
+    const pending = await PaymentFulfillment.findOne({ status: "pending", manualReview: { $ne: true } }).sort({ createdAt: 1 }).lean();
+    if (!pending) return null;
+    return processPayment(pending.paymentId);
   }
 
-  return { processPayment, processNext };
+  async function processNextRetry() {
+    await markExhaustedClaims();
+    const now = clock();
+    const due = await PaymentFulfillment.findOne({
+      manualReview: { $ne: true },
+      attemptCount: { $lt: 3 },
+      $or: [
+        { status: "failed", nextAttemptAt: { $lte: now } },
+        { status: "in_progress", leaseExpiresAt: { $lte: now } },
+      ],
+    }).sort({ nextAttemptAt: 1, createdAt: 1 }).lean();
+    if (!due) return null;
+    return processPayment(due.paymentId);
+  }
+
+  return { processPayment, processNext, processNextRetry };
 }
 
 module.exports = createPaymentFulfillmentWorker;
