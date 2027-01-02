@@ -189,6 +189,12 @@ export default function SubscriptionScreen() {
           "Payment still pending",
           `Do not start another checkout. Keep this payment reference: ${reference}`
         );
+      } else if (err?.terminalFailure) {
+        setRecoveryReference(null);
+        Alert.alert(
+          "Payment failed",
+          "Paystack confirmed that this payment failed. You can safely start a new checkout."
+        );
       } else {
         Alert.alert(
           "Payment not confirmed",
