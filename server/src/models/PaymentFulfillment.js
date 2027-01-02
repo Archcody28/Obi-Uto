@@ -48,6 +48,7 @@ const schema = new mongoose.Schema(
     lastOutcome: { type: String, default: null },
     attemptCount: { type: Number, min: 0, default: 0 },
     attemptHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    nextAttemptAt: { type: Date, default: null },
     claimedBy: { type: String, default: null },
     claimedAt: { type: Date, default: null },
     claimGeneration: { type: Number, min: 0, default: 0 },
@@ -85,5 +86,6 @@ schema.index({ paymentId: 1 }, { unique: true, name: "uniq_payment_fulfillment_p
 schema.index({ operationId: 1 }, { unique: true, name: "uniq_payment_fulfillment_operation" });
 schema.index({ status: 1 }, { name: "idx_payment_fulfillment_status" });
 schema.index({ status: 1, leaseExpiresAt: 1 }, { name: "idx_payment_fulfillment_status_lease" });
+schema.index({ status: 1, nextAttemptAt: 1 }, { name: "idx_payment_fulfillment_status_retry" });
 
 module.exports = mongoose.model("PaymentFulfillment", schema);
