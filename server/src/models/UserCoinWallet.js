@@ -29,6 +29,7 @@ const schema =
     },
     {
       timestamps: true,
+      autoIndex: false,
     }
   );
 
