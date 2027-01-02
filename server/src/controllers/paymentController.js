@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const Payment =
   require("../models/Payment");
 
@@ -252,18 +253,17 @@ exports.handleWebhook =
         ? req.body
         : Buffer.from(JSON.stringify(req.body ?? {}));
 
-      const hash =
-        require("crypto")
-          .createHmac(
-            "sha512",
-            process.env.PAYSTACK_SECRET_KEY
-          )
-          .update(
-            rawBody
-          )
-          .digest("hex");
+      const hash = crypto
+        .createHmac("sha512", process.env.PAYSTACK_SECRET_KEY)
+        .update(rawBody)
+        .digest("hex");
+      const expectedSignature = Buffer.from(hash, "hex");
+      const receivedSignature = Buffer.from(String(signature), "hex");
 
-      if (hash !== signature) {
+      if (
+        receivedSignature.length !== expectedSignature.length ||
+        !crypto.timingSafeEqual(expectedSignature, receivedSignature)
+      ) {
         return res
           .status(400)
           .json({
