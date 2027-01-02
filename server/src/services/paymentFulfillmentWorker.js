@@ -10,13 +10,13 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     const now = clock();
     const token = crypto.randomUUID();
     const windowStart = new Date(now.getTime() - 600000);
-    await WorkerState.updateOne({ _id: "global" }, { $pull: { activeRetryClaims: { leaseExpiresAt: { $lte: now } }, retryAttemptTimestamps: { $lte: windowStart } } });
+    await WorkerState.updateOne({ _id: "global" }, { $pull: { activeRetryClaims: { leaseExpiresAt: { $lte: now } }, retryAttemptTimestamps: { at: { $lte: windowStart } } } });
     const acquired = await WorkerState.findOneAndUpdate(
       { _id: "global", $expr: { $and: [
         { $lt: [{ $size: { $ifNull: ["$activeRetryClaims", []] } }, 5] },
         { $lt: [{ $size: { $ifNull: ["$retryAttemptTimestamps", []] } }, 30] },
       ] } },
-      { $push: { activeRetryClaims: { token, leaseExpiresAt: new Date(now.getTime() + leaseMs) }, retryAttemptTimestamps: now } },
+      { $push: { activeRetryClaims: { token, leaseExpiresAt: new Date(now.getTime() + leaseMs) }, retryAttemptTimestamps: { token, at: now } } },
       { new: true }
     );
     return acquired ? token : null;
@@ -24,6 +24,12 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
 
   async function releaseRetrySlot(token) {
     if (token) await WorkerState.updateOne({ _id: "global" }, { $pull: { activeRetryClaims: { token } } });
+  }
+  async function cancelRetrySlot(token) {
+    if (token) await WorkerState.updateOne(
+      { _id: "global" },
+      { $pull: { activeRetryClaims: { token }, retryAttemptTimestamps: { token } } }
+    );
   }
   async function claim(filter) {
     const now = clock();
@@ -125,7 +131,12 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     const current = await PaymentFulfillment.findOne({ paymentId }).lean();
     if (!current) throw new Error("Durable PaymentFulfillment work item does not exist.");
     if (current.status === "completed") return { status: "completed", paymentId };
-    if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };
+    if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };    if (current.status === "failed" && current.nextAttemptAt && current.nextAttemptAt > clock()) {
+      return { status: "retry_scheduled", paymentId, retryAt: current.nextAttemptAt };
+    }
+    if (current.status === "in_progress" && current.leaseExpiresAt && current.leaseExpiresAt > clock()) {
+      return { status: "in_progress", paymentId };
+    }
     await markExhaustedClaims({ _id: current._id });
     const refreshed = await PaymentFulfillment.findById(current._id).lean();
     if (refreshed?.status === "manual_review") return { status: "manual_review", paymentId };
@@ -134,7 +145,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     if (isRetry && !retryToken) return { status: "retry_deferred_by_global_cap", paymentId };
     const workItem = await claim({ _id: current._id });
     if (!workItem) {
-      await releaseRetrySlot(retryToken);
+      await cancelRetrySlot(retryToken);
       const latest = await PaymentFulfillment.findById(current._id).lean();
       return { status: latest?.status || "busy", paymentId };
     }
