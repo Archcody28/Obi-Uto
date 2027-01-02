@@ -56,11 +56,14 @@ jobs:
           node --check src/models/Payment.js
           node --check src/models/PaymentEffect.js
           node --check src/models/PaymentFulfillment.js
+          node --check src/models/PaymentFulfillmentWorkerState.js
           node --check src/models/PurchaseIntent.js
           node --check src/models/UserSubscription.js
           node --check src/models/UserCoinWallet.js
           node --check src/services/paymentFulfillmentService.js
           node --check src/services/paymentFulfillmentQueue.js
+          node --check src/services/paymentFulfillmentWorker.js
+          node --check test/paymentFulfillmentWorker.test.js
           node --check src/services/paymentFulfillmentWorker.js
           node --check test/paymentFulfillmentWorker.test.js
           node --check test/paymentFulfillmentQueue.test.js
