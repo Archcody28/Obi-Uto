@@ -2,7 +2,7 @@
 
 ## Scope
 
-Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. The PurchaseIntent foundation now records immutable, server-priced purchase evidence before Payment creation and links that evidence to the Payment. This branch still does not implement PaymentFulfillment workers, retry scheduling, reconciliation scanning, or manual-review operations.
+Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. The PurchaseIntent foundation now records immutable, server-priced purchase evidence before Payment creation and links that evidence to the Payment. The verification and webhook paths now persist durable PaymentFulfillment work items and invoke a fenced worker for the initial transactional effect. A1 safe-retry accounting and global retry caps are implemented, but no background retry scheduler, reconciliation scanner, or A2 manual-review operations are activated.
 
 The checkout path now:
 
@@ -19,7 +19,7 @@ An ambiguous initialization returns a recovery response with the existing mercha
 
 ## Focused verification
 
-From the `server` directory, run `npm run test:payment-stage1` to exercise persistence ordering, idempotent reuse, conflicting request rejection, ambiguous-outcome handling, and recovery-state persistence using mocked Payment/Paystack boundaries. The GitHub Actions workflow also runs these tests and JavaScript syntax checks.
+From the `server` directory, run `npm run test:payment-stage1` to exercise persistence ordering, idempotent reuse, conflicting request rejection, ambiguous-outcome handling, durable queueing, worker claim fencing, safe retry classification, and global retry caps; MongoDB integration tests run against a replica set. The GitHub Actions workflow also runs these tests and JavaScript syntax checks.
 
 ## Controlled database migration
 
@@ -35,6 +35,8 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
    - a unique single-field `reference` index;
    - the Payment collection validator, including the request ID length and initialization status rules;
    - the PaymentFulfillment collection validator and its unique payment/operation indexes;
+   - the PaymentFulfillment status/lease and status/retry discovery indexes;
+   - the `paymentfulfillmentworkerstates` singleton document used for the global retry concurrency/window caps;
    - the PurchaseIntent collection validator and unique request/payment indexes;
    - the unique sparse `payments.purchaseIntentId` link index.
 7. Keep writers stopped until the operator has confirmed every validator and required index on the intended database.
@@ -43,7 +45,7 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
 
 The migration also installs the unique sparse `usersubscriptions.paymentId` index and the unique `paymenteffects(paymentId, effectType)` ledger index after duplicate preflight checks. Both steps are resumable: rerunning verifies existing exact definitions and creates only missing indexes. Startup verification checks all required indexes read-only.
 
-The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, and `Payment.status=success` together. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
+The verification/webhook path first persists a `PaymentFulfillment` work item. The worker claims it with a monotonically increasing claim generation and lease. The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, `Payment.status=success`, and the work-item completion together. A stale worker generation cannot commit the effect transaction. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
 
 The migrations fail closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, duplicate subscription payment links, duplicate effect ledger rows, duplicate PurchaseIntent identities, duplicate Payment-to-PurchaseIntent links, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
 
@@ -58,12 +60,12 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 - No production database, Paystack request, deployment, or payment writer was operated as part of this branch work.
 - No automatic Paystack re-initialization is performed after a record may have reached Paystack.
 - A record left in `attempting` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
-- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. Successful fulfillment transitions a linked PurchaseIntent to `completed` in the same transaction. This does not provide a background reconciliation worker, A1 retry scheduler, or A2 manual-review runtime.
+- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. Successful fulfillment transitions a linked PurchaseIntent to `completed` in the same transaction. The A1 retry policy is enforced by the worker and global limiter, but scheduled background invocation is not enabled. No reconciliation executor or A2 manual-review runtime is included.
 
 
-## PaymentFulfillment schema foundation — not activated
+## PaymentFulfillment worker and retry foundation — limited activation
 
-The branch now contains a schema-only PaymentFulfillment model, payment-linked subscription attribution, and a stable UserCoinWallet.appliedCreditOperations marker field. These are persistence foundations only:
+The branch now contains a durable PaymentFulfillment queue, payment-linked subscription attribution, a stable UserCoinWallet.appliedCreditOperations marker field, and a fenced worker. The worker is invoked synchronously after successful provider verification/webhook validation:
 
 - No fulfillment record is created by the checkout, verification, or webhook paths.
 - No scanner, worker, lease claimant, reconciliation executor, retry scheduler, or operator tooling is active.
@@ -82,7 +84,7 @@ This migration:
 - preflights scalar ObjectId references, array-valued references, and duplicate payment/operation IDs using bounded reads;
 - installs collection validators that preserve legacy missing/null UserSubscription.paymentId values while rejecting arrays and invalid scalar types;
 - replaces only the exact known Stage 1 sparse unique usersubscriptions.paymentId index with the specified partial unique ObjectId index;
-- creates the full unique paymentfulfillments.paymentId and operationId indexes, plus status/lease discovery indexes;
+- creates the full unique paymentfulfillments.paymentId and operationId indexes, plus status/lease and status/retry discovery indexes;\n- creates the singleton global retry-limiter state document used for atomic cross-process concurrency and rolling-window caps;
 - verifies the resulting definitions with listIndexes.
 
 Any unexpected index definition or preflight conflict stops the migration for manual resolution. The script is resumable after an interrupted DDL sequence, but writers must remain quiesced until an operator independently verifies the final collection validators and index definitions.
