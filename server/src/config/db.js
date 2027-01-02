@@ -151,6 +151,7 @@ async function verifyPaymentStage1DatabaseContract() {
     ["uniq_payment_fulfillment_operation", { operationId: 1 }, true],
     ["idx_payment_fulfillment_status_lease", { status: 1, leaseExpiresAt: 1 }, false],
     ["idx_payment_fulfillment_status_retry", { status: 1, nextAttemptAt: 1 }, false],
+    ["idx_payment_fulfillment_status_reconcile", { status: 1, reconciledAt: 1, createdAt: 1 }, false],
   ];
   for (const [name, key, unique] of requiredFulfillmentIndexes) {
     if (!fulfillmentIndexes.some((index) => index.name === name && Boolean(index.unique) === unique && JSON.stringify(index.key) === JSON.stringify(key))) {
