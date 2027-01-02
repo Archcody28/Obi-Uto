@@ -299,15 +299,15 @@ exports.handleWebhook =
         amount,
       } = event.data;
 
-      if (
-        status !== "success" ||
-        !reference
-      ) {
-        return res
-          .status(200)
-          .json({
-            received: true,
-          });
+      if (status !== "success") {
+        // A charge.success notification with a contradictory transaction
+        // status is not safe to acknowledge or fulfill. Keep it retryable so
+        // the discrepancy can be investigated rather than silently dropped.
+        return res.status(503).json({
+          received: false,
+          retryable: true,
+          error: "Charge event status requires investigation",
+        });
       }
 
       // Find the payment record
