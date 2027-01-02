@@ -92,8 +92,6 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       if (!current || current.status !== "completed" || current.claimGeneration !== claimToken.claimGeneration) {
         throw new Error("Fulfillment transaction returned without a matching completed claim generation.");
       }
-      clearInterval(heartbeat);
-      await releaseRetrySlot(retryToken);
       return { status: "completed", paymentId: workItem.paymentId, result };
     } catch (error) {
       const now = clock();
@@ -146,10 +144,15 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
         }
       );
       const latest = await PaymentFulfillment.findById(workItem._id).lean();
-      clearInterval(heartbeat);
-      await releaseRetrySlot(retryToken);
       if (latest?.status === "completed") return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
       return { status: latest?.status || "manual_review", paymentId: workItem.paymentId, error: reason, retryAt: latest?.nextAttemptAt || null };
+    } finally {
+      clearInterval(heartbeat);
+      try {
+        await releaseRetrySlot(retryToken);
+      } catch (releaseError) {
+        console.error("Payment fulfillment retry slot release failed; its lease will expire:", releaseError.message);
+      }
     }
   }
 
