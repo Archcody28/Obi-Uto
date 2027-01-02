@@ -179,6 +179,36 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(await PaymentEffect.countDocuments({ paymentId: rollbackPayment._id }), 0);
     assert.equal((await Payment.findById(rollbackPayment._id).lean()).status, "pending");
     assert.equal((await PaymentFulfillment.findOne({ paymentId: rollbackPayment._id }).lean()).status, "pending");
+
+    // A worker holding an obsolete claim generation must not commit a financial effect.
+    const staleUserId = new mongoose.Types.ObjectId();
+    const stalePayment = await Payment.create({
+      userId: staleUserId,
+      amount: 1000,
+      reference: "integration_stale_claim_" + staleUserId,
+      status: "pending",
+      paymentType: "coins",
+      coinsPurchased: 90,
+    });
+    await PaymentFulfillment.create({
+      paymentId: stalePayment._id,
+      operationId: new mongoose.Types.ObjectId(),
+      paymentType: "coins",
+      amount: 1000,
+      currency: "NGN",
+      coinsPurchased: 90,
+      reference: stalePayment.reference,
+      status: "in_progress",
+      claimGeneration: 5,
+      claimedBy: "new-worker",
+    });
+    await assert.rejects(
+      fulfill(stalePayment, { fulfillmentClaim: { claimGeneration: 4, claimedBy: "old-worker" } }),
+      /work item is missing or not eligible/
+    );
+    assert.equal(await UserCoinWallet.countDocuments({ userId: staleUserId }), 0);
+    assert.equal(await PaymentEffect.countDocuments({ paymentId: stalePayment._id }), 0);
+    assert.equal((await Payment.findById(stalePayment._id).lean()).status, "pending");
   } finally {
     await connection.dropDatabase();
     await connection.close();
