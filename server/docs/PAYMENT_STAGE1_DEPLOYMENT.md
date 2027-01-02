@@ -2,13 +2,14 @@
 
 ## Scope
 
-Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. It does not implement PaymentFulfillment workers, retry scheduling, reconciliation scanning, or manual-review operations.
+Stage 1 establishes safe persistence and recovery boundaries for Paystack checkout initialization. It also establishes transactional idempotency for the existing coin-credit and subscription-activation effects. The PurchaseIntent foundation now records immutable, server-priced purchase evidence before Payment creation and links that evidence to the Payment. This branch still does not implement PaymentFulfillment workers, retry scheduling, reconciliation scanning, or manual-review operations.
 
 The checkout path now:
 
 - requires a caller-supplied idempotency key (`Idempotency-Key` header or `requestId` body field), 8–128 characters;
 - derives the amount and product details on the server;
-- persists a Payment record before calling Paystack;
+- persists an immutable PurchaseIntent containing the server-priced product snapshot, idempotency identity, Payment ID, and merchant reference before creating the Payment;
+- links the Payment to its PurchaseIntent through a unique optional `purchaseIntentId` index;
 - sends a merchant-generated reference to Paystack;
 - reuses an existing initialized, pending checkout for an identical request;
 - rejects a reused request ID with different payment details;
@@ -27,21 +28,26 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
 1. Stop every application instance and process capable of creating or updating Payment records. Confirm Payment writers are quiesced.
 2. Set `PAYMENT_WRITERS_QUIESCED=true` only after that confirmation.
 3. From the `server` directory, run `npm run migrate:payment-stage1` with the intended `MONGO_URI`.
-4. Review the migration output and independently verify:
+4. Run `npm run migrate:payment-fulfillment-schema` to install and verify the PaymentFulfillment persistence foundation.
+5. Run `npm run migrate:purchase-intent` to install the PurchaseIntent validator, unique request/payment indexes, and the unique sparse Payment-to-PurchaseIntent link index.
+6. Review all migration output and independently verify:
    - the `uniq_payment_request_user_type` unique partial index;
    - a unique single-field `reference` index;
-   - the Payment collection validator, including the request ID length and initialization status rules.
-5. Keep writers stopped until the operator has confirmed the validator and both indexes on the intended database.
-6. Deploy the application code. API listening is blocked until the database contract is verified read-only at startup.
-7. Resume Payment writers only after the operator explicitly authorizes it.
+   - the Payment collection validator, including the request ID length and initialization status rules;
+   - the PaymentFulfillment collection validator and its unique payment/operation indexes;
+   - the PurchaseIntent collection validator and unique request/payment indexes;
+   - the unique sparse `payments.purchaseIntentId` link index.
+7. Keep writers stopped until the operator has confirmed every validator and required index on the intended database.
+8. Deploy the application code. API listening is blocked until the Stage 1, PaymentFulfillment, and PurchaseIntent database contracts are verified read-only at startup.
+9. Resume Payment writers only after the operator explicitly authorizes it.
 
 The migration also installs the unique sparse `usersubscriptions.paymentId` index and the unique `paymenteffects(paymentId, effectType)` ledger index after duplicate preflight checks. Both steps are resumable: rerunning verifies existing exact definitions and creates only missing indexes. Startup verification checks all required indexes read-only.
 
 The fulfillment service uses a MongoDB transaction to commit the wallet/subscription effect, its durable `PaymentEffect` ledger row, and `Payment.status=success` together. The target MongoDB deployment must support multi-document transactions (replica set or sharded cluster). If transaction support is unavailable, fulfillment fails without marking the payment successful; do not bypass the transaction or fall back to non-atomic writes.
 
-The migration fails closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, duplicate subscription payment links, duplicate effect ledger rows, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
+The migrations fail closed on malformed request IDs, missing/duplicate references, duplicate idempotency keys, duplicate subscription payment links, duplicate effect ledger rows, duplicate PurchaseIntent identities, duplicate Payment-to-PurchaseIntent links, unexpected index definitions, or absent quiescence acknowledgement. It does not drop or replace an unexpected index. If a preflight fails, resolve the data/index issue manually and rerun only after rechecking the database.
 
-The validator is combined with any existing collection validator rather than replacing it. The migration is a database mutation; startup verification is read-only.
+The validators are combined with existing collection validators rather than replacing them. PurchaseIntent records are created for new checkout requests only; historical Payment records are not backfilled with invented purchase evidence. The migrations are database mutations; startup verification is read-only.
 
 ## API request compatibility
 
@@ -52,7 +58,7 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 - No production database, Paystack request, deployment, or payment writer was operated as part of this branch work.
 - No automatic Paystack re-initialization is performed after a record may have reached Paystack.
 - A record left in `attempting` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
-- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. This does not provide a background reconciliation worker, A1 retry scheduler, or A2 manual-review runtime.
+- Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. Successful fulfillment transitions a linked PurchaseIntent to `completed` in the same transaction. This does not provide a background reconciliation worker, A1 retry scheduler, or A2 manual-review runtime.
 
 
 ## PaymentFulfillment schema foundation — not activated
