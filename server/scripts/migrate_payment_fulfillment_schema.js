@@ -157,6 +157,12 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
   }
   await ensureCollection(db, "usersubscriptions");
   await ensureCollection(db, "paymentfulfillments");
+  await ensureCollection(db, "paymentfulfillmentworkerstates");
+  await db.collection("paymentfulfillmentworkerstates").updateOne(
+    { _id: "global" },
+    { $setOnInsert: { activeRetryClaims: [], retryAttemptTimestamps: [], createdAt: new Date(), updatedAt: new Date() } },
+    { upsert: true }
+  );
 
   const payments = db.collection("payments");
   const subscriptions = db.collection("usersubscriptions");
@@ -250,6 +256,10 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
   );
   const subscriptionInfo = await db.listCollections({ name: "usersubscriptions" }, { nameOnly: false }).next();
   const fulfillmentInfo = await db.listCollections({ name: "paymentfulfillments" }, { nameOnly: false }).next();
+  const workerState = await db.collection("paymentfulfillmentworkerstates").findOne({ _id: "global" });
+  if (!Array.isArray(workerState?.activeRetryClaims) || !Array.isArray(workerState?.retryAttemptTimestamps)) {
+    throw new Error("Payment fulfillment global retry limiter state is missing or invalid.");
+  }
   if (
     !subscriptionPaymentIndex ||
     !fulfillmentPaymentIndex ||
