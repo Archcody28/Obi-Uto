@@ -1,13 +1,5 @@
 const mongoose = require("mongoose");
 
-const reconciliationOutcomeSchema = new mongoose.Schema(
-  {
-    // Outcomes are deliberately stored as a flexible per-effect map. The
-    // reconciliation service will enforce effect-specific keys and evidence.
-  },
-  { _id: false, strict: false }
-);
-
 const schema = new mongoose.Schema(
   {
     paymentId: {
@@ -20,7 +12,6 @@ const schema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       immutable: true,
-      default: () => new mongoose.Types.ObjectId(),
     },
     paymentType: {
       type: String,
