@@ -55,6 +55,16 @@ function createPaystackWebhookHandler({
         return res.status(404).json({ error: "Payment not found" });
       }
 
+      // A previously recorded failed verification conflicts with this success
+      // event. Do not silently reopen or fulfill it; leave it for investigation.
+      if (payment.status === "failed") {
+        return res.status(503).json({
+          received: false,
+          retryable: true,
+          error: "Payment has a recorded failed status and requires investigation",
+        });
+      }
+
       if (amount !== payment.amount * 100) {
         return res.status(503).json({
           received: false,
