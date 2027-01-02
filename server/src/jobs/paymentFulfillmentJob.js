@@ -5,6 +5,7 @@ const PaymentFulfillment = require("../models/PaymentFulfillment");
 const WorkerState = require("../models/PaymentFulfillmentWorkerState");
 const createPaymentFulfillmentService = require("../services/paymentFulfillmentService");
 const createPaymentFulfillmentWorker = require("../services/paymentFulfillmentWorker");
+const createPaymentFulfillmentReconciliationService = require("../services/paymentFulfillmentReconciliationService");
 const UserSubscription = require("../models/UserSubscription");
 const SubscriptionPlan = require("../models/SubscriptionPlan");
 const UserCoinWallet = require("../models/UserCoinWallet");
@@ -31,6 +32,13 @@ const worker = createPaymentFulfillmentWorker({
   UserSubscription,
   fulfillPayment,
   workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `job-${process.pid}`,
+});const reconciler = createPaymentFulfillmentReconciliationService({
+  mongoose: require("mongoose"),
+  Payment,
+  PaymentEffect,
+  PaymentFulfillment,
+  UserCoinWallet,
+  UserSubscription,
 });
 
 let initialTask = null;
@@ -45,6 +53,9 @@ async function runInitialCycle() {
     const result = await worker.processNext();
     if (result && result.status !== "completed") {
       console.warn("Payment fulfillment initial work requires attention:", result.status);
+    }    const reconciliation = await reconciler.reconcileNext();
+    if (reconciliation && reconciliation.rollup === "uncertain") {
+      console.warn("Payment fulfillment reconciliation found uncertain evidence.");
     }
   } catch (error) {
     console.error("Payment fulfillment initial worker cycle failed:", error.message);
