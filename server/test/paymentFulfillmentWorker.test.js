@@ -9,8 +9,8 @@ function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, 
     manualReview: false, attemptCount, claimGeneration: 0, createdAt: now,
   };
   const PaymentFulfillment = {
-    async findOne() { return { lean: async () => ({ ...record }) }; },
-    async findById() { return { lean: async () => ({ ...record }) }; },
+    findOne() { return { lean: async () => ({ ...record }) }; },
+    findById() { return { lean: async () => ({ ...record }) }; },
     async findOneAndUpdate(filter, update) {
       if (record.manualReview || record.attemptCount >= 3) return null;
       const eligible = record.status === "pending" || (record.status === "failed" && record.nextAttemptAt <= now) || (record.status === "in_progress" && record.leaseExpiresAt <= now);
