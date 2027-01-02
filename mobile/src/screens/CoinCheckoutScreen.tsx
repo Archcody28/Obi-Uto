@@ -113,10 +113,16 @@ export default function CoinCheckoutScreen() {
               verifiedReference.current = recoveryReference;
               router.replace("/coin-success");
             } catch (verifyError: any) {
-              Alert.alert(
-                verifyError?.recoveryRequired ? "Payment still pending" : "Payment not confirmed",
-                "Keep this reference. Do not start another purchase until the payment is resolved."
-              );
+              if (verifyError?.terminalFailure) {
+                setRecoveryReference(null);
+                Alert.alert("Payment failed", "Paystack confirmed that this payment failed. You can start a new purchase.");
+                router.back();
+              } else {
+                Alert.alert(
+                  verifyError?.recoveryRequired ? "Payment still pending" : "Payment not confirmed",
+                  "Keep this reference. Do not start another purchase until the payment is resolved."
+                );
+              }
             } finally {
               verificationInProgress.current = false;
             }
@@ -179,6 +185,11 @@ export default function CoinCheckoutScreen() {
             if (err?.recoveryRequired) {
               setCheckoutUrl("");
               setRecoveryReference(reference);
+            } else if (err?.terminalFailure) {
+              setCheckoutUrl("");
+              setRecoveryReference(null);
+              Alert.alert("Payment failed", "Paystack confirmed that this payment failed. You can start a new purchase.");
+              router.back();
             } else {
               Alert.alert(
                 "Payment not confirmed",
