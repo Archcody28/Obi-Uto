@@ -33,11 +33,11 @@ jobs:
           echo "MongoDB container did not become ready" >&2
           exit 1
       - name: Initialize MongoDB replica set
-        run: mongosh "mongodb://127.0.0.1:27017/admin" --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+        run: docker exec payment-mongodb mongosh "mongodb://127.0.0.1:27017/admin" --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
       - name: Wait for MongoDB replica-set primary
         run: |
           for attempt in $(seq 1 30); do
-            if mongosh "mongodb://127.0.0.1:27017/admin?replicaSet=rs0" --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+            if docker exec payment-mongodb mongosh "mongodb://127.0.0.1:27017/admin?replicaSet=rs0" --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
               exit 0
             fi
             sleep 2
@@ -55,6 +55,7 @@ jobs:
           node --check src/models/UserCoinWallet.js
           node --check src/services/paymentFulfillmentService.js
           node --check test/paymentFulfillmentService.test.js
+          node --check test/paymentFulfillmentMongo.integration.test.js
           node --check src/services/paystackService.js
           node --check src/controllers/paymentController.js
           node --check src/config/db.js
