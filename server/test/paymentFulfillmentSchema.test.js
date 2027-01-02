@@ -14,6 +14,9 @@ test("PaymentFulfillment schema compiles with the required identity and snapshot
   assert.equal(PaymentFulfillment.schema.path("operationId").options.required, true);
   assert.equal(PaymentFulfillment.schema.path("operationId").options.immutable, true);
   assert.equal(PaymentFulfillment.schema.path("currency").defaultValue, "NGN");
+  assert.equal(PaymentFulfillment.schema.path("attemptCount").defaultValue, 0);
+  assert.ok(PaymentFulfillment.schema.path("attemptHistory"));
+  assert.ok(PaymentFulfillment.schema.path("nextAttemptAt"));
 });
 
 test("PaymentFulfillment requires scalar paymentId and operationId ObjectIds", () => {
