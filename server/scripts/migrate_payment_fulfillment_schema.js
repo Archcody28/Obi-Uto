@@ -98,7 +98,7 @@ async function ensureIndex(collection, collectionName, key, options) {
   const indexes = await collection.listIndexes().toArray();
   const matching = indexesForKey(indexes, key);
   if (matching.length) {
-    const valid = matching.find((index) =>
+    const valid = matching.length === 1 && matching.find((index) =>
       Boolean(index.unique) === Boolean(options.unique) &&
       Boolean(index.sparse) === Boolean(options.sparse) &&
       same(index.partialFilterExpression || null, options.partialFilterExpression || null)
@@ -119,7 +119,10 @@ async function ensureSubscriptionPaymentIndex(subscriptions) {
     !index.sparse &&
     same(index.partialFilterExpression, { paymentId: { $type: "objectId" } })
   );
-  if (target) return;
+  if (target && indexes.length === 1) return;
+  if (target && indexes.length !== 1) {
+    throw new Error("Multiple UserSubscription.paymentId indexes exist; manual index reconciliation is required.");
+  }
 
   if (indexes.length) {
     const legacy = indexes.length === 1 && indexes[0].name === "uniq_subscription_payment" &&
@@ -225,7 +228,32 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
   const fulfillmentIndexes = await fulfillments.listIndexes().toArray();
   const fulfillmentPaymentIndex = indexesForKey(fulfillmentIndexes, { paymentId: 1 }).find((index) => index.unique === true && !index.partialFilterExpression);
   const operationIndex = indexesForKey(fulfillmentIndexes, { operationId: 1 }).find((index) => index.unique === true && !index.partialFilterExpression);
-  if (!subscriptionPaymentIndex || !fulfillmentPaymentIndex || !operationIndex) {
+  const paymentIndexes = await payments.listIndexes().toArray();
+  const paymentStatusIndex = indexesForKey(paymentIndexes, { status: 1 }).find((index) =>
+    !index.unique && !index.sparse && !index.partialFilterExpression
+  );
+  const paymentStatusIdIndex = indexesForKey(paymentIndexes, { status: 1, _id: 1 }).find((index) =>
+    !index.unique && !index.sparse && !index.partialFilterExpression
+  );
+  const fulfillmentStatusIndex = indexesForKey(fulfillmentIndexes, { status: 1 }).find((index) =>
+    !index.unique && !index.sparse && !index.partialFilterExpression
+  );
+  const fulfillmentLeaseIndex = indexesForKey(fulfillmentIndexes, { status: 1, leaseExpiresAt: 1 }).find((index) =>
+    !index.unique && !index.sparse && !index.partialFilterExpression
+  );
+  const subscriptionInfo = await db.listCollections({ name: "usersubscriptions" }, { nameOnly: false }).next();
+  const fulfillmentInfo = await db.listCollections({ name: "paymentfulfillments" }, { nameOnly: false }).next();
+  if (
+    !subscriptionPaymentIndex ||
+    !fulfillmentPaymentIndex ||
+    !operationIndex ||
+    !paymentStatusIndex ||
+    !paymentStatusIdIndex ||
+    !fulfillmentStatusIndex ||
+    !fulfillmentLeaseIndex ||
+    !containsJsonSchema(subscriptionInfo?.options?.validator, subscriptionValidator.$jsonSchema) ||
+    !containsJsonSchema(fulfillmentInfo?.options?.validator, fulfillmentValidator.$jsonSchema)
+  ) {
     throw new Error("Payment fulfillment schema migration postflight verification failed.");
   }
 
