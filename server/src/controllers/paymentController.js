@@ -29,6 +29,12 @@ const createPaymentFulfillmentService = require("../services/paymentFulfillmentS
 const fulfillPayment = createPaymentFulfillmentService({
   mongoose: require("mongoose"), Payment, PaymentEffect, PaymentFulfillment, PurchaseIntent,
   UserSubscription, SubscriptionPlan, UserCoinWallet, User,
+});const createPaymentFulfillmentWorker = require("../services/paymentFulfillmentWorker");
+const paymentFulfillmentWorker = createPaymentFulfillmentWorker({
+  Payment,
+  PaymentFulfillment,
+  fulfillPayment,
+  workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `api-${process.pid}`,
 });
 
 const createPaymentInitializationService = require(
@@ -197,7 +203,11 @@ exports.verifyCheckout =
         });
       }
       await enqueueVerifiedPayment(payment);
-      const result = await fulfillPayment(payment);
+      const processed = await paymentFulfillmentWorker.processPayment(payment._id);
+      if (processed.status !== "completed") {
+        return res.status(503).json({ message: "Payment is queued for controlled recovery", reference, recoveryRequired: true });
+      }
+      const result = processed.result || { message: "Payment already fulfilled" };
       return res.json({ message: result.message, ...(result.wallet ? { wallet: result.wallet } : {}) });
     } catch (err) {
       return res.status(503).json({
@@ -312,7 +322,10 @@ exports.handleWebhook =
         });
       }
       await enqueueVerifiedPayment(payment);
-      await fulfillPayment(payment, { gateway: "paystack-webhook" });
+      const processed = await paymentFulfillmentWorker.processPayment(payment._id);
+      if (processed.status !== "completed") {
+        return res.status(503).json({ received: false, retryable: true, error: "Payment fulfillment is queued for controlled recovery" });
+      }
       return res.status(200).json({ received: true });
     } catch (err) {
       console.log(
