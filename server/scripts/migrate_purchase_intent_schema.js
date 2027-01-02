@@ -69,6 +69,27 @@ async function migratePurchaseIntentSchema({ db, writersQuiesced = false, logger
     });
   }
 
+  const paymentsInfo = await db.listCollections({ name: "payments" }, { nameOnly: false }).next();
+  if (!paymentsInfo) throw new Error("Payment collection is missing; run the Stage 1 migration first.");
+  const payments = db.collection("payments");
+  const arrayLink = await payments.findOne({ $expr: { $eq: [{ $type: "$purchaseIntentId" }, "array"] } });
+  if (arrayLink) throw new Error("Payment.purchaseIntentId contains an array value; resolve it manually.");
+  const duplicatePaymentLinks = await payments.aggregate([
+    { $match: { $expr: { $eq: [{ $type: "$purchaseIntentId" }, "objectId"] } } },
+    { $group: { _id: "$purchaseIntentId", count: { $sum: 1 } } },
+    { $match: { count: { $gt: 1 } } },
+    { $limit: 5 },
+  ]).toArray();
+  if (duplicatePaymentLinks.length) throw new Error("Duplicate Payment.purchaseIntentId links exist; resolve manually.");
+  const paymentLinkIndexes = (await payments.listIndexes().toArray()).filter((index) => JSON.stringify(index.key) === JSON.stringify({ purchaseIntentId: 1 }));
+  if (paymentLinkIndexes.length) {
+    if (paymentLinkIndexes.length !== 1 || paymentLinkIndexes[0].unique !== true || paymentLinkIndexes[0].sparse !== true) {
+      throw new Error("Unexpected Payment.purchaseIntentId index; manual reconciliation required.");
+    }
+  } else {
+    await payments.createIndex({ purchaseIntentId: 1 }, { unique: true, sparse: true, name: "uniq_payment_purchase_intent" });
+  }
+
   const expected = [
     [{ userId: 1, paymentType: 1, requestId: 1 }, { unique: true, name: "uniq_purchase_intent_request" }],
     [{ paymentId: 1 }, { unique: true, name: "uniq_purchase_intent_payment" }],
