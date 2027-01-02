@@ -89,6 +89,7 @@ test("controlled payment schema migration replaces only the known Stage 1 index 
     assert.ok(finalFulfillmentIndexes.some((index) => index.name === "uniq_payment_fulfillment_payment" && index.unique));
     assert.ok(finalFulfillmentIndexes.some((index) => index.name === "uniq_payment_fulfillment_operation" && index.unique));
     assert.ok(finalFulfillmentIndexes.some((index) => index.name === "idx_payment_fulfillment_status_lease"));
+    assert.ok(finalFulfillmentIndexes.some((index) => index.name === "idx_payment_fulfillment_status_retry"));
   } finally {
     await connection.dropDatabase();
     await connection.close();
