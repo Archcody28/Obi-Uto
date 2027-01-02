@@ -99,3 +99,22 @@ test("unsupported or incomplete payment cannot enter the durable queue", async (
   }), /Unsupported/);
   assert.equal(PaymentFulfillment.records.size, 0);
 });
+
+
+test("a payment already recorded as failed cannot be queued", async () => {
+  const PaymentFulfillment = makePaymentFulfillmentModel();
+  const enqueue = createPaymentFulfillmentQueue({ PaymentFulfillment });
+  await assert.rejects(
+    enqueue({
+      _id: "payment-failed",
+      userId: "user-failed",
+      reference: "OBI_payment-failed",
+      paymentType: "coins",
+      amount: 5000,
+      coinsPurchased: 700,
+      status: "failed",
+    }),
+    /recorded as failed/
+  );
+  assert.equal(PaymentFulfillment.records.size, 0);
+});
