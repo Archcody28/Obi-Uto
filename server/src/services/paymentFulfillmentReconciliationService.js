@@ -75,7 +75,7 @@ function createPaymentFulfillmentReconciliationService({ mongoose, Payment, Paym
 
     const reconciledAt = clock();
     const update = await PaymentFulfillment.updateOne(
-      { _id: snapshot.workItem._id, status: snapshot.workItem.status, claimGeneration: snapshot.workItem.claimGeneration },
+      { _id: snapshot.workItem._id, status: snapshot.workItem.status, claimGeneration: snapshot.workItem.claimGeneration, reconciledAt: snapshot.workItem.reconciledAt || null },
       {
         $set: {
           reconciliationOutcomes: snapshot.outcomes,
@@ -92,7 +92,7 @@ function createPaymentFulfillmentReconciliationService({ mongoose, Payment, Paym
   }
 
   async function reconcileNext() {
-    const candidate = await PaymentFulfillment.findOne({ reconciledAt: null }).sort({ createdAt: 1 }).lean();
+    const candidate = await PaymentFulfillment.findOne({ reconciledAt: null, status: { $in: ["completed", "failed", "manual_review"] } }).sort({ createdAt: 1 }).lean();
     if (!candidate) return null;
     return reconcilePayment(candidate.paymentId);
   }
