@@ -41,7 +41,7 @@ function createPaystackWebhookHandler({
         return res.status(200).json({ received: true });
       }
 
-      const { reference, status, amount } = event.data;
+      const { reference, status, amount, currency } = event.data;
       if (status !== "success") {
         return res.status(503).json({
           received: false,
@@ -62,6 +62,14 @@ function createPaystackWebhookHandler({
           received: false,
           retryable: true,
           error: "Payment has a recorded failed status and requires investigation",
+        });
+      }
+
+      if (currency !== "NGN") {
+        return res.status(503).json({
+          received: false,
+          retryable: true,
+          error: "Payment currency requires investigation",
         });
       }
 
