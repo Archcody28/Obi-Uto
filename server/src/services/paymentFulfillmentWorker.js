@@ -52,6 +52,9 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
           leaseExpiresAt: new Date(now.getTime() + leaseMs),
           lastOutcome: "attempt_started",
           nextAttemptAt: null,
+          reconciledAt: null,
+          reconciliationRollup: null,
+          reconciliationOutcomes: {},
         },
         $inc: { claimGeneration: 1, attemptCount: 1 },
         $push: { attemptHistory: { event: "attempt_started", at: now, workerId } },
@@ -135,6 +138,9 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
             failureReason: reason,
             leaseExpiresAt: null,
             nextAttemptAt: retryAt,
+            reconciledAt: null,
+            reconciliationRollup: null,
+            reconciliationOutcomes: {},
           },
           $push: { attemptHistory: { event: manualReview ? "manual_review_required" : "safe_failure_retry_scheduled", at: now, workerId, reason, retryAt } },
         }
@@ -161,7 +167,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
           { status: "in_progress", leaseExpiresAt: { $lte: now } },
         ],
       },
-      { $set: { status: "manual_review", manualReview: true, lastOutcome: "safe_failure_attempt_limit_reached", leaseExpiresAt: null, nextAttemptAt: null } }
+      { $set: { status: "manual_review", manualReview: true, lastOutcome: "safe_failure_attempt_limit_reached", leaseExpiresAt: null, nextAttemptAt: null, reconciledAt: null, reconciliationRollup: null, reconciliationOutcomes: {} } }
     );
   }
   async function processPayment(paymentId, fulfillmentOptions = {}) {
