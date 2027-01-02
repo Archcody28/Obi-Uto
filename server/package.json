@@ -8,8 +8,9 @@
     "start": "node src/index.js",
     "seed-plans": "node src/utils/seedPlans.js",
     "migrate:payment-stage1": "node scripts/migrate_payment_stage1.js",
+    "migrate:payment-fulfillment-schema": "node scripts/migrate_payment_fulfillment_schema.js",
     "test:payment-stage1": "node --test test/paymentInitializationService.test.js test/paymentFulfillmentService.test.js test/paymentFulfillmentMongo.integration.test.js",
-    "test:payment-schema": "node --test test/paymentFulfillmentSchema.test.js test/userSubscriptionPaymentIdSchema.test.js"
+    "test:payment-schema": "node --test test/paymentFulfillmentSchema.test.js test/userSubscriptionPaymentIdSchema.test.js test/paymentFulfillmentSchemaMigration.integration.test.js"
   },
   "dependencies": {
     "axios": "^1.18.0",

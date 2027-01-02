@@ -164,8 +164,6 @@ async function migrate() {
       throw new Error("Payment Stage 1 required index verification failed.");
     }
 
-    // Stage 2 idempotency indexes. Each step is independently resumable:
-    // rerunning verifies an existing exact index instead of replacing it.
     const walletsInfo = await db.listCollections({ name: "usercoinwallets" }).next();
     if (!walletsInfo) await db.createCollection("usercoinwallets");
     const wallets = db.collection("usercoinwallets");
@@ -205,7 +203,19 @@ async function migrate() {
     }
     const subscriptionIndexes = await subscriptions.listIndexes().toArray();
     const subscriptionIndex = subscriptionIndexes.find((index) => index.name === "uniq_subscription_payment");
-    if (subscriptionIndex && (!subscriptionIndex.unique || !subscriptionIndex.sparse || JSON.stringify(subscriptionIndex.key) !== JSON.stringify({ paymentId: 1 }))) {
+    const expectedSubscriptionKey = { paymentId: 1 };
+    const expectedSubscriptionPartial = { paymentId: { $type: "objectId" } };
+    const legacySubscriptionIndex = subscriptionIndex &&
+      subscriptionIndex.unique === true &&
+      subscriptionIndex.sparse === true &&
+      JSON.stringify(subscriptionIndex.key) === JSON.stringify(expectedSubscriptionKey) &&
+      !subscriptionIndex.partialFilterExpression;
+    const fulfillmentSubscriptionIndex = subscriptionIndex &&
+      subscriptionIndex.unique === true &&
+      !subscriptionIndex.sparse &&
+      JSON.stringify(subscriptionIndex.key) === JSON.stringify(expectedSubscriptionKey) &&
+      JSON.stringify(subscriptionIndex.partialFilterExpression) === JSON.stringify(expectedSubscriptionPartial);
+    if (subscriptionIndex && !legacySubscriptionIndex && !fulfillmentSubscriptionIndex) {
       throw new Error("uniq_subscription_payment exists with an unexpected definition.");
     }
     if (!subscriptionIndex) {

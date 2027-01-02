@@ -34,5 +34,7 @@ schema.index(
     name: "uniq_payment_request_user_type",
   }
 );
+schema.index({ status: 1 }, { name: "idx_payment_status" });
+schema.index({ status: 1, _id: 1 }, { name: "idx_payment_status_id" });
 
 module.exports = mongoose.model("Payment", schema);

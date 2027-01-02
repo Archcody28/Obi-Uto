@@ -81,5 +81,7 @@ enforceScalarObjectId(schema, "operationId");
 
 schema.index({ paymentId: 1 }, { unique: true, name: "uniq_payment_fulfillment_payment" });
 schema.index({ operationId: 1 }, { unique: true, name: "uniq_payment_fulfillment_operation" });
+schema.index({ status: 1 }, { name: "idx_payment_fulfillment_status" });
+schema.index({ status: 1, leaseExpiresAt: 1 }, { name: "idx_payment_fulfillment_status_lease" });
 
 module.exports = mongoose.model("PaymentFulfillment", schema);

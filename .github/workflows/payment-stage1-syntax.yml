@@ -47,7 +47,7 @@ jobs:
       - name: Run Payment Stage 1 tests
         working-directory: server
         run: npm run test:payment-stage1
-      - name: Run payment schema foundation tests
+      - name: Run payment schema foundation and migration tests
         working-directory: server
         run: npm run test:payment-schema
       - name: Check changed backend JavaScript syntax
@@ -58,16 +58,18 @@ jobs:
           node --check src/models/PaymentFulfillment.js
           node --check src/models/UserSubscription.js
           node --check src/models/UserCoinWallet.js
-          node --check src/services/paymentFulfillmentService.js
+          node --check services/paymentFulfillmentService.js
           node --check test/paymentFulfillmentService.test.js
           node --check test/paymentFulfillmentMongo.integration.test.js
           node --check test/paymentFulfillmentSchema.test.js
           node --check test/userSubscriptionPaymentIdSchema.test.js
+          node --check test/paymentFulfillmentSchemaMigration.integration.test.js
+          node --check scripts/migrate_payment_stage1.js
+          node --check scripts/migrate_payment_fulfillment_schema.js
           node --check src/services/paystackService.js
           node --check src/controllers/paymentController.js
           node --check src/config/db.js
           node --check src/index.js
-          node --check scripts/migrate_payment_stage1.js
       - name: Check mobile payment API module syntax
         run: node --input-type=module --check < mobile/src/api/paymentApi.js
       - name: Install mobile dependencies
