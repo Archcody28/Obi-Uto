@@ -1,5 +1,3 @@
-const parsePaystackWebhookEvent = require("../services/parsePaystackWebhookEvent");
-const verifyPaystackWebhookSignature = require("../services/verifyPaystackWebhookSignature");
 
 const Payment =
   require("../models/Payment");
