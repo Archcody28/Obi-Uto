@@ -70,7 +70,7 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
         }
         if (PaymentFulfillment) {
           const fulfillmentUpdate = await PaymentFulfillment.updateOne(
-            { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
+            fulfillmentFilter,
             { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_committed", failureReason: null, leaseExpiresAt: null }, $push: { attemptHistory: { event: "effect_committed", at: new Date(), claimGeneration: options.fulfillmentClaim?.claimGeneration || null } } },
             { session }
           );
