@@ -205,7 +205,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     });
     await assert.rejects(
       fulfill(stalePayment, { fulfillmentClaim: { claimGeneration: 4, claimedBy: "old-worker" } }),
-      /work item is missing or not eligible/
+      /claim is missing or stale/
     );
     assert.equal(await UserCoinWallet.countDocuments({ userId: staleUserId }), 0);
     assert.equal(await PaymentEffect.countDocuments({ paymentId: stalePayment._id }), 0);
