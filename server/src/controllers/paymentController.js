@@ -27,7 +27,7 @@ const enqueueVerifiedPayment = createPaymentFulfillmentQueue({ PaymentFulfillmen
 const PurchaseIntent = require("../models/PurchaseIntent");
 const createPaymentFulfillmentService = require("../services/paymentFulfillmentService");
 const fulfillPayment = createPaymentFulfillmentService({
-  mongoose: require("mongoose"), Payment, PaymentEffect, PurchaseIntent,
+  mongoose: require("mongoose"), Payment, PaymentEffect, PaymentFulfillment, PurchaseIntent,
   UserSubscription, SubscriptionPlan, UserCoinWallet, User,
 });
 
