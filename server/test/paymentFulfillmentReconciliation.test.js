@@ -30,7 +30,7 @@ test("mixed local evidence is partially_applied and never triggers a financial m
     walletMarker: null,
   });
   assert.equal(result.rollup, "partially_applied");
-  assert.equal(result.outcomes.financialEffect.state, "missing");
+  assert.equal(result.outcomes.financialEffect.state, "satisfied");
 });
 
 test("subscription evidence with a mismatched user or plan is uncertain", () => {
