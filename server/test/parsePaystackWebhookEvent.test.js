@@ -25,7 +25,7 @@ test("rejects non-object webhook JSON", () => {
 test("accepts a complete already parsed object for isolated controller integrations", () => {
   const event = {
     event: "charge.success",
-    data: { reference: "ref", status: "success", amount: 100 },
+    data: { reference: "ref", status: "success", currency: "NGN", amount: 100 },
   };
   assert.equal(parsePaystackWebhookEvent(event), event);
 });
