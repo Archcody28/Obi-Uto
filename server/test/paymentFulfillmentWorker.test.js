@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const createPaymentFulfillmentWorker = require("../src/services/paymentFulfillmentWorker");
 
-function fixture({ attemptCount = 0, effectExists = false, fulfillError = null } = {}) {
+function fixture({ attemptCount = 0, effectExists = false, fulfillError = null, retrySlotAvailable = true } = {}) {
   const now = new Date("2027-01-02T10:00:00.000Z");
   const record = {
     _id: "fulfillment-1", paymentId: "payment-1", paymentType: "coins", status: "pending",
@@ -32,8 +32,12 @@ function fixture({ attemptCount = 0, effectExists = false, fulfillError = null }
   };
   const Payment = { async findById() { return { _id: "payment-1" }; } };
   const PaymentEffect = { async exists() { return effectExists; } };
+  const WorkerState = {
+    async updateOne() { return { matchedCount: 1 }; },
+    async findOneAndUpdate() { return retrySlotAvailable ? { _id: "global" } : null; },
+  };
   const worker = createPaymentFulfillmentWorker({
-    Payment, PaymentEffect, PaymentFulfillment, workerId: "worker-test",
+    Payment, PaymentEffect, PaymentFulfillment, WorkerState, workerId: "worker-test",
     clock: () => new Date(now),
     fulfillPayment: async (_payment, options) => {
       if (fulfillError) throw fulfillError;
@@ -75,4 +79,21 @@ test("third failed safe attempt requires manual review", async () => {
   assert.equal(result.status, "manual_review");
   assert.equal(record.attemptCount, 3);
   assert.equal(record.manualReview, true);
+});
+
+test("global retry cap defers work without consuming an attempt when no slot is available", async () => {
+  const { worker, record } = fixture({ attemptCount: 1, retrySlotAvailable: false });
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "retry_deferred_by_global_cap");
+  assert.equal(record.attemptCount, 1);
+  assert.equal(record.claimGeneration, 0);
+});
+
+test("safe retries cannot run before the fixed ten-minute due time", async () => {
+  const { worker, record, now } = fixture({ attemptCount: 1 });
+  record.status = "failed";
+  record.nextAttemptAt = new Date(now.getTime() + 600000);
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "retry_scheduled");
+  assert.equal(record.attemptCount, 1);
 });
