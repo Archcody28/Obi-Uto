@@ -276,7 +276,7 @@ async function migratePaymentFulfillmentSchema({ db, writersQuiesced = false, lo
   }
 
   logger.log("Payment fulfillment schema indexes and validators verified.");
-  logger.log("No PaymentFulfillment worker, scanner, retry, reconciliation, or operator runtime was activated.");
+  logger.log("Schema migration only; runtime worker activation occurs in application code after startup contract verification.");
 }
 
 async function main() {
