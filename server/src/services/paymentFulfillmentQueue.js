@@ -15,6 +15,9 @@ function createPaymentFulfillmentQueue({ PaymentFulfillment, clock = () => new D
     if (!["coins", "subscription"].includes(payment.paymentType)) {
       throw new Error("Unsupported payment type cannot be queued for fulfillment.");
     }
+    if (payment.status === "failed") {
+      throw new Error("A payment recorded as failed cannot enter fulfillment; manual investigation is required.");
+    }
 
     const snapshot = {
       paymentId: payment._id,
