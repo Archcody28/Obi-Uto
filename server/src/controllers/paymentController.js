@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const parsePaystackWebhookEvent = require("../services/parsePaystackWebhookEvent");
+const verifyPaystackWebhookSignature = require("../services/verifyPaystackWebhookSignature");
 
 const Payment =
   require("../models/Payment");
@@ -233,45 +234,20 @@ exports.verifyCheckout =
 exports.handleWebhook =
   async (req, res) => {
     try {
-      // Verify webhook signature
-      const signature =
-        req.headers[
-          "x-paystack-signature"
-        ];
-
-      if (!signature) {
-        return res
-          .status(400)
-          .json({
-            error:
-              "Missing signature",
-          });
-      }
-
-      // HMAC the raw request bytes. req.body is a Buffer here
-      // (express.raw); JSON.stringify would serialize {"type":"Buffer",...}
-      // and reject every genuine Paystack signature.
-      const rawBody = Buffer.isBuffer(req.body)
-        ? req.body
-        : Buffer.from(JSON.stringify(req.body ?? {}));
-
-      const hash = crypto
-        .createHmac("sha512", process.env.PAYSTACK_SECRET_KEY)
-        .update(rawBody)
-        .digest("hex");
-      const expectedSignature = Buffer.from(hash, "hex");
-      const receivedSignature = Buffer.from(String(signature), "hex");
-
-      if (
-        receivedSignature.length !== expectedSignature.length ||
-        !crypto.timingSafeEqual(expectedSignature, receivedSignature)
-      ) {
-        return res
-          .status(400)
-          .json({
-            error:
-              "Invalid signature",
-          });
+      // Verify against exact raw bytes. Prefer the modern timestamped
+      // signing-secret header; retain legacy support during migration.
+      const rawBody = req.body;
+      const signingSecrets = (process.env.PAYSTACK_WEBHOOK_SIGNING_SECRETS || "")
+        .split(",").map((value) => value.trim()).filter(Boolean);
+      const validSignature = verifyPaystackWebhookSignature({
+        rawBody,
+        paystackSignature: req.headers["paystack-signature"],
+        legacySignature: req.headers["x-paystack-signature"],
+        signingSecrets,
+        secretKey: process.env.PAYSTACK_SECRET_KEY,
+      });
+      if (!validSignature) {
+        return res.status(401).json({ error: "Invalid or missing signature" });
       }
 
       let event;
