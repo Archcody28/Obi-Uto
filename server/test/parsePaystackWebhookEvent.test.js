@@ -5,7 +5,7 @@ const parsePaystackWebhookEvent = require("../src/services/parsePaystackWebhookE
 test("parses Paystack JSON from the raw Buffer supplied by express.raw", () => {
   const raw = Buffer.from(JSON.stringify({
     event: "charge.success",
-    data: { reference: "uto_test_123", status: "success", amount: 250000 },
+    data: { reference: "uto_test_123", status: "success", currency: "NGN", amount: 250000 },
   }));
   const event = parsePaystackWebhookEvent(raw);
   assert.equal(event.event, "charge.success");
@@ -33,11 +33,11 @@ test("accepts a complete already parsed object for isolated controller integrati
 test("rejects charge.success events without complete transaction data", () => {
   assert.throws(() => parsePaystackWebhookEvent(Buffer.from(JSON.stringify({
     event: "charge.success",
-    data: { reference: "ref", status: "success" },
+    data: { reference: "ref", status: "success", currency: "NGN" },
   }))));
   assert.throws(() => parsePaystackWebhookEvent({
     event: "charge.success",
-    data: { reference: "", status: "success", amount: 100 },
+    data: { reference: "", status: "success", currency: "NGN", amount: 100 },
   }));
 });
 
