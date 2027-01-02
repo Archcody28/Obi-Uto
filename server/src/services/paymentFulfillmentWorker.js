@@ -47,24 +47,37 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       return { status: "completed", paymentId: workItem.paymentId, result };
     } catch (error) {
       const now = clock();
+      const effectType = workItem.paymentType === "coins" ? "coin_credit" : "subscription_activation";
+      let effectExists = true;
+      let lookupCertain = false;
+      try {
+        effectExists = Boolean(await PaymentEffect.exists({ paymentId: workItem.paymentId, effectType }));
+        lookupCertain = true;
+      } catch (_error) {
+        lookupCertain = false;
+      }
+      const safeFailure = lookupCertain && !effectExists;
+      const exhausted = workItem.attemptCount >= 3;
+      const manualReview = !safeFailure || exhausted;
+      const reason = String(error?.message || "Unknown fulfillment worker error").slice(0, 1000);
+      const retryAt = manualReview ? null : new Date(now.getTime() + 600000);
       await PaymentFulfillment.updateOne(
         { _id: workItem._id, status: "in_progress", claimGeneration: claimToken.claimGeneration, claimedBy: workerId },
         {
           $set: {
-            status: "manual_review",
-            manualReview: true,
-            lastOutcome: "worker_exception_uncertain",
-            failureReason: String(error?.message || "Unknown fulfillment worker error").slice(0, 1000),
+            status: manualReview ? "manual_review" : "failed",
+            manualReview,
+            lastOutcome: safeFailure ? (exhausted ? "safe_failure_attempt_limit_reached" : "safe_failure_retry_scheduled") : "uncertain_outcome_manual_review",
+            failureReason: reason,
             leaseExpiresAt: null,
+            nextAttemptAt: retryAt,
           },
-          $push: { attemptHistory: { event: "manual_review_required", at: now, workerId, reason: String(error?.message || "Unknown error").slice(0, 1000) } },
+          $push: { attemptHistory: { event: manualReview ? "manual_review_required" : "safe_failure_retry_scheduled", at: now, workerId, reason, retryAt } },
         }
       );
       const latest = await PaymentFulfillment.findById(workItem._id).lean();
-      if (latest?.status === "completed") {
-        return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
-      }
-      return { status: "manual_review", paymentId: workItem.paymentId, error: error?.message || "Fulfillment failed" };
+      if (latest?.status === "completed") return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
+      return { status: latest?.status || "manual_review", paymentId: workItem.paymentId, error: reason, retryAt: latest?.nextAttemptAt || null };
     }
   }
 
