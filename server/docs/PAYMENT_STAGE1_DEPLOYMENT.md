@@ -35,7 +35,7 @@ From the `server` directory, run `npm run test:payment-stage1` to exercise persi
    - a unique single-field `reference` index;
    - the Payment collection validator, including the request ID length and initialization status rules;
    - the PaymentFulfillment collection validator and its unique payment/operation indexes;
-   - the PaymentFulfillment status/lease and status/retry discovery indexes;
+   - the PaymentFulfillment status/lease, status/retry, and status/reconciliation discovery indexes;
    - the `paymentfulfillmentworkerstates` singleton document used for the global retry concurrency/window caps;
    - the PurchaseIntent collection validator and unique request/payment indexes;
    - the unique sparse `payments.purchaseIntentId` link index.
@@ -84,7 +84,7 @@ This migration:
 - preflights scalar ObjectId references, array-valued references, and duplicate payment/operation IDs using bounded reads;
 - installs collection validators that preserve legacy missing/null UserSubscription.paymentId values while rejecting arrays and invalid scalar types;
 - replaces only the exact known Stage 1 sparse unique usersubscriptions.paymentId index with the specified partial unique ObjectId index;
-- creates the full unique paymentfulfillments.paymentId and operationId indexes, plus status/lease and status/retry discovery indexes;\n- creates the singleton global retry-limiter state document used for atomic cross-process concurrency and rolling-window caps;
+- creates the full unique paymentfulfillments.paymentId and operationId indexes, plus status/lease, status/retry, and reconciliation discovery indexes;\n- creates the singleton global retry-limiter state document used for atomic cross-process concurrency and rolling-window caps;
 - verifies the resulting definitions with listIndexes.
 
 Any unexpected index definition or preflight conflict stops the migration for manual resolution. The script is resumable after an interrupted DDL sequence, but writers must remain quiesced until an operator independently verifies the final collection validators and index definitions.
