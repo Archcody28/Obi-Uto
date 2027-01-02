@@ -16,6 +16,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
 
     const Payment = connection.model("Payment", require("../src/models/Payment").schema);
     const PaymentEffect = connection.model("PaymentEffect", require("../src/models/PaymentEffect").schema);
+    const PaymentFulfillment = connection.model("PaymentFulfillment", require("../src/models/PaymentFulfillment").schema);
     const PurchaseIntent = connection.model("PurchaseIntent", require("../src/models/PurchaseIntent").schema);
     const UserCoinWallet = connection.model("UserCoinWallet", require("../src/models/UserCoinWallet").schema);
     const UserSubscription = connection.model("UserSubscription", require("../src/models/UserSubscription").schema);
@@ -25,6 +26,8 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
 
     await Promise.all([
       PaymentEffect.collection.createIndex({ paymentId: 1, effectType: 1 }, { unique: true, name: "uniq_payment_effect" }),
+      PaymentFulfillment.collection.createIndex({ paymentId: 1 }, { unique: true, name: "uniq_payment_fulfillment_payment" }),
+      PaymentFulfillment.collection.createIndex({ operationId: 1 }, { unique: true, name: "uniq_payment_fulfillment_operation" }),
       UserCoinWallet.collection.createIndex({ userId: 1 }, { unique: true, name: "uniq_wallet_user" }),
       UserSubscription.collection.createIndex({ paymentId: 1 }, { unique: true, sparse: true, name: "uniq_subscription_payment" }),
     ]);
@@ -50,8 +53,18 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
       status: "pending", paymentType: "coins", coinsPurchased: 250,
     });
 
+    await PaymentFulfillment.create({
+      paymentId,
+      operationId: new mongoose.Types.ObjectId(),
+      paymentType: "coins",
+      amount: 1000,
+      currency: "NGN",
+      coinsPurchased: 250,
+      reference: payment.reference,
+      status: "pending",
+    });
     const fulfill = createPaymentFulfillmentService({
-      mongoose: connection, Payment, PaymentEffect, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User,
+      mongoose: connection, Payment, PaymentEffect, PaymentFulfillment, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User,
     });
 
     const outcomes = await Promise.allSettled([fulfill(payment), fulfill(payment)]);
@@ -69,6 +82,9 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(effects, 1);
     assert.equal(persistedPayment.status, "success");
     assert.equal((await PurchaseIntent.findById(purchaseIntent._id).lean()).status, "completed");
+    const durableWork = await PaymentFulfillment.findOne({ paymentId }).lean();
+    assert.equal(durableWork.status, "completed");
+    assert.ok(durableWork.completedAt);
 
     // A subscription fulfillment must atomically persist its subscription,
     // premium account state, effect ledger, and successful payment status.
@@ -93,6 +109,16 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
       reference: "integration_subscription_" + subscriptionUserId,
       status: "pending",
       paymentType: "subscription",
+    });
+    await PaymentFulfillment.create({
+      paymentId: subscriptionPayment._id,
+      operationId: new mongoose.Types.ObjectId(),
+      paymentType: "subscription",
+      amount: 1000,
+      currency: "NGN",
+      planId: plan._id,
+      reference: subscriptionPayment.reference,
+      status: "pending",
     });
     await fulfill(subscriptionPayment);
     await fulfill(subscriptionPayment);
@@ -121,6 +147,16 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
       paymentType: "coins",
       coinsPurchased: 75,
     });
+    await PaymentFulfillment.create({
+      paymentId: rollbackPayment._id,
+      operationId: new mongoose.Types.ObjectId(),
+      paymentType: "coins",
+      amount: 1000,
+      currency: "NGN",
+      coinsPurchased: 75,
+      reference: rollbackPayment.reference,
+      status: "pending",
+    });
     const failingPaymentEffect = {
       findOne: (...args) => PaymentEffect.findOne(...args),
       create: async (...args) => {
@@ -132,6 +168,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
       mongoose: connection,
       Payment,
       PaymentEffect: failingPaymentEffect,
+      PaymentFulfillment,
       UserSubscription,
       SubscriptionPlan,
       UserCoinWallet,
@@ -141,6 +178,7 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(await UserCoinWallet.countDocuments({ userId: rollbackUserId }), 0);
     assert.equal(await PaymentEffect.countDocuments({ paymentId: rollbackPayment._id }), 0);
     assert.equal((await Payment.findById(rollbackPayment._id).lean()).status, "pending");
+    assert.equal((await PaymentFulfillment.findOne({ paymentId: rollbackPayment._id }).lean()).status, "pending");
   } finally {
     await connection.dropDatabase();
     await connection.close();
