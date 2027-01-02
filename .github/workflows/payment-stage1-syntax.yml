@@ -81,6 +81,7 @@ jobs:
           node --check test/purchaseIntentInitializationService.test.js
           node --check src/services/paystackService.js
           node --check src/controllers/paymentController.js
+          node --check src/jobs/paymentFulfillmentJob.js
           node --check src/config/db.js
           node --check src/index.js
       - name: Check mobile payment API module syntax
