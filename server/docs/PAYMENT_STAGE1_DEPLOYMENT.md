@@ -53,3 +53,32 @@ Both authenticated checkout endpoints now require an idempotency key. The mobile
 - No automatic Paystack re-initialization is performed after a record may have reached Paystack.
 - A record left in `attempting` after a process interruption is treated as ambiguous; do not infer that Paystack was never called.
 - Coin and subscription effects now use a transaction-backed unique effect ledger so repeated verification/webhook delivery cannot apply the same effect twice. This does not provide a background reconciliation worker, A1 retry scheduler, or A2 manual-review runtime.
+
+
+## PaymentFulfillment schema foundation — not activated
+
+The branch now contains a schema-only PaymentFulfillment model, payment-linked subscription attribution, and a stable UserCoinWallet.appliedCreditOperations marker field. These are persistence foundations only:
+
+- No fulfillment record is created by the checkout, verification, or webhook paths.
+- No scanner, worker, lease claimant, reconciliation executor, retry scheduler, or operator tooling is active.
+- PaymentFulfillment.operationId must be supplied by a future creation service; the schema does not invent purchase eligibility.
+- Historical payments without trustworthy linked purchase-time evidence remain ineligible for automatic fulfillment.
+- The rejected state is intentionally absent from the fulfillment lifecycle.
+
+The controlled schema migration is separate from application startup. After Stage 1 has been migrated and verified, and only after every Payment writer has been stopped, the operator may run:
+
+~~~sh
+PAYMENT_WRITERS_QUIESCED=true MONGO_URI="<intended MongoDB URI>" npm run migrate:payment-fulfillment-schema
+~~~
+
+This migration:
+
+- preflights scalar ObjectId references, array-valued references, and duplicate payment/operation IDs using bounded reads;
+- installs collection validators that preserve legacy missing/null UserSubscription.paymentId values while rejecting arrays and invalid scalar types;
+- replaces only the exact known Stage 1 sparse unique usersubscriptions.paymentId index with the specified partial unique ObjectId index;
+- creates the full unique paymentfulfillments.paymentId and operationId indexes, plus status/lease discovery indexes;
+- verifies the resulting definitions with listIndexes.
+
+Any unexpected index definition or preflight conflict stops the migration for manual resolution. The script is resumable after an interrupted DDL sequence, but writers must remain quiesced until an operator independently verifies the final collection validators and index definitions.
+
+**This migration has not been run against any production or user database.** Its successful test against an isolated CI MongoDB replica set does not authorize production execution or activate fulfillment behavior.
