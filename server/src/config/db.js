@@ -157,6 +157,10 @@ async function verifyPaymentStage1DatabaseContract() {
       throw new Error(`PaymentFulfillment database contract missing or invalid: ${name}. API startup is blocked.`);
     }
   }
+  const workerState = await db.collection("paymentfulfillmentworkerstates").findOne({ _id: "global" });
+  if (!Array.isArray(workerState?.activeRetryClaims) || !Array.isArray(workerState?.retryAttemptTimestamps)) {
+    throw new Error("PaymentFulfillment global retry limiter state missing. Run the controlled fulfillment migration before starting the API.");
+  }
 }
 
 const connectDB = async () => {
