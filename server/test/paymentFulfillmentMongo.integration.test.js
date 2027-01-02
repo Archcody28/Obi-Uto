@@ -54,6 +54,78 @@ test("MongoDB replica-set payment fulfillment commits one coin credit under conc
     assert.equal(wallet?.totalPurchased, 250);
     assert.equal(effects, 1);
     assert.equal(persistedPayment.status, "success");
+
+    // A subscription fulfillment must atomically persist its subscription,
+    // premium account state, effect ledger, and successful payment status.
+    const subscriptionUserId = new mongoose.Types.ObjectId();
+    await User.create({
+      _id: subscriptionUserId,
+      name: "Subscription Integration User",
+      email: subscriptionUserId + "@example.test",
+      password: "test-only",
+    });
+    const plan = await SubscriptionPlan.create({
+      name: "Integration Premium",
+      code: "integration_" + subscriptionUserId,
+      price: 1000,
+      durationDays: 30,
+      active: true,
+    });
+    const subscriptionPayment = await Payment.create({
+      userId: subscriptionUserId,
+      subscriptionId: plan._id,
+      amount: 1000,
+      reference: "integration_subscription_" + subscriptionUserId,
+      status: "pending",
+      paymentType: "subscription",
+    });
+    await fulfill(subscriptionPayment);
+    await fulfill(subscriptionPayment);
+    assert.equal(await UserSubscription.countDocuments({ paymentId: subscriptionPayment._id }), 1);
+    assert.equal((await User.findById(subscriptionUserId).lean()).subscription, "premium");
+    assert.equal(await PaymentEffect.countDocuments({
+      paymentId: subscriptionPayment._id,
+      effectType: "subscription_activation",
+    }), 1);
+    assert.equal((await Payment.findById(subscriptionPayment._id).lean()).status, "success");
+
+    // Force a failure after the wallet and effect writes have both occurred
+    // inside the transaction. Neither write nor payment success may survive.
+    const rollbackUserId = new mongoose.Types.ObjectId();
+    await User.create({
+      _id: rollbackUserId,
+      name: "Rollback Integration User",
+      email: rollbackUserId + "@example.test",
+      password: "test-only",
+    });
+    const rollbackPayment = await Payment.create({
+      userId: rollbackUserId,
+      amount: 1000,
+      reference: "integration_rollback_" + rollbackUserId,
+      status: "pending",
+      paymentType: "coins",
+      coinsPurchased: 75,
+    });
+    const failingPaymentEffect = {
+      findOne: (...args) => PaymentEffect.findOne(...args),
+      create: async (...args) => {
+        await PaymentEffect.create(...args);
+        throw new Error("simulated post-ledger failure");
+      },
+    };
+    const rollbackFulfill = createPaymentFulfillmentService({
+      mongoose: connection,
+      Payment,
+      PaymentEffect: failingPaymentEffect,
+      UserSubscription,
+      SubscriptionPlan,
+      UserCoinWallet,
+      User,
+    });
+    await assert.rejects(rollbackFulfill(rollbackPayment), /simulated post-ledger failure/);
+    assert.equal(await UserCoinWallet.countDocuments({ userId: rollbackUserId }), 0);
+    assert.equal(await PaymentEffect.countDocuments({ paymentId: rollbackPayment._id }), 0);
+    assert.equal((await Payment.findById(rollbackPayment._id).lean()).status, "pending");
   } finally {
     await connection.dropDatabase();
     await connection.close();
