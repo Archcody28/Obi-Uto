@@ -3,6 +3,15 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
     if (!payment?._id || !payment.userId) throw new Error("Persisted payment identity is required.");
     const effectType = payment.paymentType === "coins" ? "coin_credit" : payment.paymentType === "subscription" ? "subscription_activation" : null;
     if (!effectType) throw new Error("Unsupported payment type; manual recovery is required.");
+    const fulfillmentFilter = {
+      paymentId: payment._id,
+      status: { $in: ["pending", "claimed", "in_progress", "completed"] },
+      ...(options.fulfillmentClaim ? {
+        status: "in_progress",
+        claimGeneration: options.fulfillmentClaim.claimGeneration,
+        claimedBy: options.fulfillmentClaim.claimedBy,
+      } : {}),
+    };
     const session = await mongoose.startSession();
     let result;
     try {
@@ -19,8 +28,8 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
           }
           if (PaymentFulfillment) {
             const fulfillmentUpdate = await PaymentFulfillment.updateOne(
-              { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
-              { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_already_committed", failureReason: null, leaseExpiresAt: null } },
+              fulfillmentFilter,
+              { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_already_committed", failureReason: null, leaseExpiresAt: null }, $push: { attemptHistory: { event: "effect_already_committed", at: new Date(), claimGeneration: options.fulfillmentClaim?.claimGeneration || null } } },
               { session }
             );
             if (fulfillmentUpdate.matchedCount !== 1) {
@@ -62,7 +71,7 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
         if (PaymentFulfillment) {
           const fulfillmentUpdate = await PaymentFulfillment.updateOne(
             { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
-            { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_committed", failureReason: null, leaseExpiresAt: null } },
+            { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_committed", failureReason: null, leaseExpiresAt: null }, $push: { attemptHistory: { event: "effect_committed", at: new Date(), claimGeneration: options.fulfillmentClaim?.claimGeneration || null } } },
             { session }
           );
           if (fulfillmentUpdate.matchedCount !== 1) {
