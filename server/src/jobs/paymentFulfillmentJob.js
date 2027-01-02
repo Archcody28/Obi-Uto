@@ -27,6 +27,8 @@ const worker = createPaymentFulfillmentWorker({
   PaymentEffect,
   PaymentFulfillment,
   WorkerState,
+  UserCoinWallet,
+  UserSubscription,
   fulfillPayment,
   workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `job-${process.pid}`,
 });
