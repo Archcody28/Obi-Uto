@@ -1,13 +1,6 @@
 const mongoose =
   require("mongoose");
 
-function rejectPaymentIdArray(value) {
-  if (Array.isArray(value)) {
-    throw new mongoose.Error.CastError("ObjectId", value, "paymentId");
-  }
-  return value;
-}
-
 const schema =
   new mongoose.Schema(
     {
@@ -22,7 +15,6 @@ const schema =
       paymentId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "Payment",
-        set: rejectPaymentIdArray,
       },
 
       planId: {
@@ -51,6 +43,15 @@ const schema =
       autoIndex: false,
     }
   );
+
+const paymentIdPath = schema.path("paymentId");
+const originalPaymentIdCast = paymentIdPath.cast;
+paymentIdPath.cast = function castScalarPaymentId(value) {
+  if (Array.isArray(value)) {
+    throw new mongoose.Error.CastError("ObjectId", value, "paymentId");
+  }
+  return originalPaymentIdCast.apply(this, arguments);
+};
 
 schema.index(
   { paymentId: 1 },
