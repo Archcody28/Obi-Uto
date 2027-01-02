@@ -131,7 +131,8 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     const current = await PaymentFulfillment.findOne({ paymentId }).lean();
     if (!current) throw new Error("Durable PaymentFulfillment work item does not exist.");
     if (current.status === "completed") return { status: "completed", paymentId };
-    if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };    if (current.status === "failed" && current.nextAttemptAt && current.nextAttemptAt > clock()) {
+    if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };
+    if (current.status === "failed" && current.nextAttemptAt && current.nextAttemptAt > clock()) {
       return { status: "retry_scheduled", paymentId, retryAt: current.nextAttemptAt };
     }
     if (current.status === "in_progress" && current.leaseExpiresAt && current.leaseExpiresAt > clock()) {
