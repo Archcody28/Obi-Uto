@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const createPaymentFulfillmentWorker = require("../src/services/paymentFulfillmentWorker");
 
-function fixture({ attemptCount = 0, effectExists = false, financialEffectExists = false, fulfillError = null, retrySlotAvailable = true } = {}) {
+function fixture({ attemptCount = 0, effectExists = false, financialEffectExists = false, fulfillError = null, retrySlotAvailable = true, failFailureTransition = false } = {}) {
   const now = new Date("2027-01-02T10:00:00.000Z");
   const record = {
     _id: "fulfillment-1", paymentId: "payment-1", operationId: "operation-1", paymentType: "coins", status: "pending",
@@ -22,6 +22,9 @@ function fixture({ attemptCount = 0, effectExists = false, financialEffectExists
       return { ...record };
     },
     async updateOne(filter, update) {
+      if (failFailureTransition && update.$set?.status === "failed") {
+        throw new Error("failure transition persistence unavailable");
+      }
       if (record.status === filter.status && record.claimGeneration === filter.claimGeneration && record.claimedBy === filter.claimedBy) {
         Object.assign(record, update.$set);
         record.attemptHistory = [...(record.attemptHistory || []), update.$push.attemptHistory];
@@ -34,8 +37,12 @@ function fixture({ attemptCount = 0, effectExists = false, financialEffectExists
   const UserCoinWallet = { async findOne() { return financialEffectExists ? { _id: "wallet-1" } : null; } };
   const UserSubscription = { async findOne() { return null; } };
   const PaymentEffect = { async exists() { return effectExists; } };
+  const releasedRetrySlots = [];
   const WorkerState = {
-    async updateOne() { return { matchedCount: 1 }; },
+    async updateOne(filter) {
+      if (filter["activeRetryClaims.token"]) releasedRetrySlots.push(filter["activeRetryClaims.token"]);
+      return { matchedCount: 1 };
+    },
     async findOneAndUpdate() { return retrySlotAvailable ? { _id: "global" } : null; },
   };
   const worker = createPaymentFulfillmentWorker({
@@ -48,7 +55,11 @@ function fixture({ attemptCount = 0, effectExists = false, financialEffectExists
       return { message: "Coins credited" };
     },
   });
-  return { worker, record, now };
+  if (attemptCount > 0) {
+    record.status = "failed";
+    record.nextAttemptAt = now;
+  }
+  return { worker, record, now, releasedRetrySlots };
 }
 
 test("worker claims and completes a queued item with a fenced generation", async () => {
@@ -106,4 +117,16 @@ test("orphaned financial-effect marker prevents automatic retry even without a l
   assert.equal(result.status, "manual_review");
   assert.equal(record.manualReview, true);
   assert.equal(record.lastOutcome, "uncertain_outcome_manual_review");
+});
+
+
+test("worker releases a global retry slot even when failure-state persistence throws", async () => {
+  const { worker, releasedRetrySlots } = fixture({
+    attemptCount: 1,
+    fulfillError: new Error("transient fulfillment failure"),
+    failFailureTransition: true,
+  });
+  await assert.rejects(worker.processPayment("payment-1"), /failure transition persistence unavailable/);
+  assert.equal(releasedRetrySlots.length, 1);
+  assert.ok(releasedRetrySlots[0]);
 });
