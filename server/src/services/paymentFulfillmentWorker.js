@@ -62,6 +62,25 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
 
   async function processClaimed(workItem, fulfillmentOptions = {}, retryToken = null) {
     const claimToken = { claimGeneration: workItem.claimGeneration, claimedBy: workerId };
+    const heartbeat = setInterval(async () => {
+      const leaseExpiresAt = new Date(clock().getTime() + leaseMs);
+      try {
+        const lease = await PaymentFulfillment.updateOne(
+          { _id: workItem._id, status: "in_progress", claimGeneration: claimToken.claimGeneration, claimedBy: workerId },
+          { $set: { leaseExpiresAt } }
+        );
+        if (retryToken) {
+          await WorkerState.updateOne(
+            { _id: "global", "activeRetryClaims.token": retryToken },
+            { $set: { "activeRetryClaims.$.leaseExpiresAt": leaseExpiresAt } }
+          );
+        }
+        if (lease.matchedCount !== 1) console.error("Payment fulfillment worker lost its fenced lease.");
+      } catch (error) {
+        console.error("Payment fulfillment lease renewal failed:", error.message);
+      }
+    }, 30000);
+    heartbeat.unref?.();
     try {
       const payment = await Payment.findById(workItem.paymentId);
       if (!payment) throw new Error("Payment record is missing for durable fulfillment work item.");
@@ -70,6 +89,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       if (!current || current.status !== "completed" || current.claimGeneration !== claimToken.claimGeneration) {
         throw new Error("Fulfillment transaction returned without a matching completed claim generation.");
       }
+      clearInterval(heartbeat);
       await releaseRetrySlot(retryToken);
       return { status: "completed", paymentId: workItem.paymentId, result };
     } catch (error) {
@@ -103,6 +123,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
         }
       );
       const latest = await PaymentFulfillment.findById(workItem._id).lean();
+      clearInterval(heartbeat);
       await releaseRetrySlot(retryToken);
       if (latest?.status === "completed") return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
       return { status: latest?.status || "manual_review", paymentId: workItem.paymentId, error: reason, retryAt: latest?.nextAttemptAt || null };
