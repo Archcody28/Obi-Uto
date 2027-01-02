@@ -22,6 +22,7 @@ const {
 
 const PaymentEffect = require("../models/PaymentEffect");
 const PaymentFulfillment = require("../models/PaymentFulfillment");
+const PaymentFulfillmentWorkerState = require("../models/PaymentFulfillmentWorkerState");
 const createPaymentFulfillmentQueue = require("../services/paymentFulfillmentQueue");
 const enqueueVerifiedPayment = createPaymentFulfillmentQueue({ PaymentFulfillment });
 const PurchaseIntent = require("../models/PurchaseIntent");
@@ -34,6 +35,7 @@ const paymentFulfillmentWorker = createPaymentFulfillmentWorker({
   Payment,
   PaymentEffect,
   PaymentFulfillment,
+  WorkerState: PaymentFulfillmentWorkerState,
   fulfillPayment,
   workerId: process.env.PAYMENT_FULFILLMENT_WORKER_ID || `api-${process.pid}`,
 });
