@@ -62,7 +62,7 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
             { userId: payment.userId },
             {
               $inc: { coins: quantity, totalPurchased: quantity },
-              ...(durableWorkItem ? { $addToSet: { appliedCreditOperations: durableWorkItem.operationId } } : {}),
+              ...(durableWorkItem ? { $push: { appliedCreditOperations: { $each: [durableWorkItem.operationId], $slice: -256 } } } : {}),
             },
             { new: true, upsert: true, session }
           );
