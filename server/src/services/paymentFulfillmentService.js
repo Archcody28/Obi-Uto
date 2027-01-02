@@ -23,6 +23,24 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
             throw new Error("Durable PaymentFulfillment claim is missing or stale; financial transaction aborted.");
           }
         }
+        if (PurchaseIntent && payment.purchaseIntentId) {
+          const intent = await PurchaseIntent.findOne({
+            _id: payment.purchaseIntentId,
+            paymentId: payment._id,
+          }).session(session);
+          const sameProduct =
+            intent &&
+            String(intent.userId) === String(payment.userId) &&
+            intent.paymentType === payment.paymentType &&
+            intent.amount === payment.amount &&
+            intent.currency === "NGN" &&
+            intent.reference === payment.reference &&
+            (payment.paymentType !== "coins" || intent.coinsPurchased === Number(payment.coinsPurchased || 0)) &&
+            (payment.paymentType !== "subscription" || String(intent.subscriptionId || "") === String(payment.subscriptionId || ""));
+          if (!sameProduct || intent.status === "manual_review") {
+            throw new Error("PurchaseIntent evidence is missing, inconsistent, or held for manual review; financial transaction aborted.");
+          }
+        }
         const existing = await PaymentEffect.findOne({ paymentId: payment._id, effectType }).session(session);
         if (existing) {
           await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
