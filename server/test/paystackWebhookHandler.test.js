@@ -36,7 +36,7 @@ function setup({ event, payment, signatureValid = true, enqueue } = {}) {
 
 const event = {
   event: "charge.success",
-  data: { reference: "OBI_ref_1", status: "success", amount: 500000 },
+  data: { reference: "OBI_ref_1", status: "success", currency: "NGN", amount: 500000 },
 };
 const payment = {
   _id: "payment-1",
@@ -118,7 +118,8 @@ test("malformed payload is rejected before payment lookup", async () => {
 
 test("contradictory status and amount mismatch remain retryable and are never queued", async () => {
   for (const badEvent of [
-    { ...event, data: { ...event.data, status: "failed" } },
+    { ...event, data: { ...event.data, status: "failed" },
+    { ...event, data: { ...event.data, currency: "USD" } } },
     { ...event, data: { ...event.data, amount: 499999 } },
   ]) {
     const { handler, calls } = setup({ event: badEvent, payment });
