@@ -102,7 +102,10 @@ test("reuses the existing intent and does not initialize an ambiguous checkout a
       throw new Error("must not call provider");
     },
   });
-  await assert.rejects(service(input), /must not call provider/);
+  await assert.rejects(
+    service(input),
+    (error) => error.status === 502 && error.recoveryRequired === true && /outcome is uncertain/.test(error.message)
+  );
   assert.equal(PurchaseIntent.records.length, 1);
   assert.equal(Payment.records[0].initializationStatus, "uncertain");
   await assert.rejects(
