@@ -130,6 +130,18 @@ test("contradictory status and amount mismatch remain retryable and are never qu
   }
 });
 
+test("a success webhook cannot silently reopen a payment already marked failed", async () => {
+  const failedPayment = { ...payment, status: "failed" };
+  const { handler, calls } = setup({ event, payment: failedPayment });
+  const res = responseRecorder();
+  await handler({ body: Buffer.from("raw"), headers: {} }, res);
+
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.retryable, true);
+  assert.match(res.body.error, /requires investigation/);
+  assert.equal(calls.enqueue, 0);
+});
+
 test("unknown payment is not acknowledged as queued", async () => {
   const { handler, calls } = setup({ event, payment: null });
   const res = responseRecorder();
