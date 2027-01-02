@@ -85,6 +85,9 @@ test("controlled payment schema migration replaces only the known Stage 1 index 
     const paymentIndexes = await db.collection("payments").listIndexes().toArray();
     assert.ok(paymentIndexes.some((index) => index.name === "idx_payment_status"));
     assert.ok(paymentIndexes.some((index) => index.name === "idx_payment_status_id"));
+    const workerState = await db.collection("paymentfulfillmentworkerstates").findOne({ _id: "global" });
+    assert.ok(Array.isArray(workerState.activeRetryClaims));
+    assert.ok(Array.isArray(workerState.retryAttemptTimestamps));
     const finalFulfillmentIndexes = await fulfillments.listIndexes().toArray();
     assert.ok(finalFulfillmentIndexes.some((index) => index.name === "uniq_payment_fulfillment_payment" && index.unique));
     assert.ok(finalFulfillmentIndexes.some((index) => index.name === "uniq_payment_fulfillment_operation" && index.unique));
