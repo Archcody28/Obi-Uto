@@ -21,6 +21,9 @@ const {
 );
 
 const PaymentEffect = require("../models/PaymentEffect");
+const PaymentFulfillment = require("../models/PaymentFulfillment");
+const createPaymentFulfillmentQueue = require("../services/paymentFulfillmentQueue");
+const enqueueVerifiedPayment = createPaymentFulfillmentQueue({ PaymentFulfillment });
 const PurchaseIntent = require("../models/PurchaseIntent");
 const createPaymentFulfillmentService = require("../services/paymentFulfillmentService");
 const fulfillPayment = createPaymentFulfillmentService({
@@ -193,6 +196,7 @@ exports.verifyCheckout =
           recoveryRequired: true,
         });
       }
+      await enqueueVerifiedPayment(payment);
       const result = await fulfillPayment(payment);
       return res.json({ message: result.message, ...(result.wallet ? { wallet: result.wallet } : {}) });
     } catch (err) {
@@ -307,6 +311,7 @@ exports.handleWebhook =
           error: "Payment amount requires investigation",
         });
       }
+      await enqueueVerifiedPayment(payment);
       await fulfillPayment(payment, { gateway: "paystack-webhook" });
       return res.status(200).json({ received: true });
     } catch (err) {
