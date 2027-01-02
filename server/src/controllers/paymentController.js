@@ -192,6 +192,13 @@ exports.verifyCheckout =
       }
 
       const data = await verifyPayment(reference);
+      if (data.reference !== reference) {
+        return res.status(202).json({
+          message: "Gateway verification reference mismatch requires manual investigation",
+          reference,
+          recoveryRequired: true,
+        });
+      }
       if (data.status !== "success") {
         if (data.status === "failed") {
           payment.status = "failed";
@@ -199,6 +206,22 @@ exports.verifyCheckout =
           return res.status(400).json({ message: "Payment not successful" });
         }
         return res.status(202).json({ message: "Payment verification is pending", reference, recoveryRequired: true });
+      }
+      // A gateway success must not silently reopen a payment already recorded
+      // as failed. This conflict needs operator investigation, not fulfillment.
+      if (payment.status === "failed") {
+        return res.status(202).json({
+          message: "Recorded failed payment conflicts with gateway success; manual investigation required",
+          reference,
+          recoveryRequired: true,
+        });
+      }
+      if (data.currency !== "NGN") {
+        return res.status(202).json({
+          message: "Payment currency requires manual investigation",
+          reference,
+          recoveryRequired: true,
+        });
       }
       if (data.amount !== payment.amount * 100) {
         // A successful gateway charge with an unexpected amount is not a
