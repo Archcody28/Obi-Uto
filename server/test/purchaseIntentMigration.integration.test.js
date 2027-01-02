@@ -10,6 +10,7 @@ test("PurchaseIntent migration is guarded, creates required indexes and is resum
   try {
     await connection.dropDatabase();
     const db = connection.db;
+    await db.createCollection("payments");
     await assert.rejects(
       migratePurchaseIntentSchema({ db, writersQuiesced: false, logger: { log() {} } }),
       /writers must be confirmed quiesced/i
@@ -29,6 +30,8 @@ test("PurchaseIntent migration is guarded, creates required indexes and is resum
       purchaseSnapshot: {}, status: "prepared",
     }));
     await migratePurchaseIntentSchema({ db, writersQuiesced: true, logger: { log() {} } });
+    const paymentIndexes = await db.collection("payments").listIndexes().toArray();
+    assert.ok(paymentIndexes.some((index) => index.name === "uniq_payment_purchase_intent" && index.unique && index.sparse));
     const indexes = await collection.listIndexes().toArray();
     assert.ok(indexes.some((index) => index.name === "uniq_purchase_intent_request" && index.unique));
     assert.ok(indexes.some((index) => index.name === "uniq_purchase_intent_payment" && index.unique));

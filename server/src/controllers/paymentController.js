@@ -21,13 +21,13 @@ const {
 );
 
 const PaymentEffect = require("../models/PaymentEffect");
+const PurchaseIntent = require("../models/PurchaseIntent");
 const createPaymentFulfillmentService = require("../services/paymentFulfillmentService");
 const fulfillPayment = createPaymentFulfillmentService({
-  mongoose: require("mongoose"), Payment, PaymentEffect,
+  mongoose: require("mongoose"), Payment, PaymentEffect, PurchaseIntent,
   UserSubscription, SubscriptionPlan, UserCoinWallet, User,
 });
 
-const PurchaseIntent = require("../models/PurchaseIntent");
 const createPaymentInitializationService = require(
   "../services/paymentInitializationService"
 );

@@ -70,6 +70,7 @@ jobs:
           node --check scripts/migrate_purchase_intent_schema.js
           node --check test/purchaseIntentSchema.test.js
           node --check test/purchaseIntentMigration.integration.test.js
+          node --check test/purchaseIntentInitializationService.test.js
           node --check src/services/paystackService.js
           node --check src/controllers/paymentController.js
           node --check src/config/db.js

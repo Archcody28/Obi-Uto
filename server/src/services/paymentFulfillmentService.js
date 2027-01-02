@@ -1,4 +1,4 @@
-function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, UserSubscription, SubscriptionPlan, UserCoinWallet, User }) {
+function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, PurchaseIntent, UserSubscription, SubscriptionPlan, UserCoinWallet, User }) {
   return async function fulfillPayment(payment, options = {}) {
     if (!payment?._id || !payment.userId) throw new Error("Persisted payment identity is required.");
     const effectType = payment.paymentType === "coins" ? "coin_credit" : payment.paymentType === "subscription" ? "subscription_activation" : null;
@@ -10,6 +10,13 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Use
         const existing = await PaymentEffect.findOne({ paymentId: payment._id, effectType }).session(session);
         if (existing) {
           await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
+          if (PurchaseIntent && payment.purchaseIntentId) {
+            await PurchaseIntent.updateOne(
+              { _id: payment.purchaseIntentId },
+              { $set: { status: "completed", statusUpdatedAt: new Date() } },
+              { session }
+            );
+          }
           result = { message: payment.paymentType === "coins" ? "Coins already credited" : "Subscription already activated" };
           return;
         }
@@ -35,6 +42,13 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Use
         }
         await PaymentEffect.create([{ paymentId: payment._id, effectType, completedAt: new Date() }], { session });
         await Payment.updateOne({ _id: payment._id }, { $set: { status: "success", ...(options.gateway ? { gateway: options.gateway } : {}) } }, { session });
+        if (PurchaseIntent && payment.purchaseIntentId) {
+          await PurchaseIntent.updateOne(
+            { _id: payment.purchaseIntentId },
+            { $set: { status: "completed", statusUpdatedAt: new Date() } },
+            { session }
+          );
+        }
       });
       return result;
     } finally {
