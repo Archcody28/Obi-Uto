@@ -6,7 +6,7 @@ const schema = new mongoose.Schema({
     type: [{ token: { type: String, required: true }, leaseExpiresAt: { type: Date, required: true } }],
     default: [],
   },
-  retryAttemptTimestamps: { type: [Date], default: [] },
+  retryAttemptTimestamps: { type: [{ token: { type: String, required: true }, at: { type: Date, required: true } }], default: [] },
 }, { timestamps: true, autoIndex: false, versionKey: false });
 
 module.exports = mongoose.model("PaymentFulfillmentWorkerState", schema);
