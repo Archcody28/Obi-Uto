@@ -47,6 +47,15 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
           return;
         }
         if (payment.paymentType === "coins") {
+          if (durableWorkItem) {
+            const priorMarker = await UserCoinWallet.findOne({
+              userId: payment.userId,
+              appliedCreditOperations: durableWorkItem.operationId,
+            }).session(session).select("_id");
+            if (priorMarker) {
+              throw new Error("Coin operation marker exists without its PaymentEffect ledger; manual review is required.");
+            }
+          }
           const quantity = Number(payment.coinsPurchased || 0);
           if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error("Invalid coin quantity; manual recovery is required.");
           const wallet = await UserCoinWallet.findOneAndUpdate(
