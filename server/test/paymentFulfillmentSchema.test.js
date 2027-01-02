@@ -68,7 +68,7 @@ test("PaymentFulfillment declares full unique paymentId and operationId indexes"
   assert.equal(operationIndex[1].unique, true);
 });
 
-test("UserCoinWallet exposes stable appliedCreditOperations markers without runtime behavior", () => {
+test("UserCoinWallet exposes bounded operation markers for coin fulfillment", () => {
   const path = UserCoinWallet.schema.path("appliedCreditOperations");
   assert.ok(path);
   assert.equal(path.instance, "Array");
