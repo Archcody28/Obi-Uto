@@ -46,6 +46,8 @@ const schema = new mongoose.Schema(
       required: true,
     },
     lastOutcome: { type: String, default: null },
+    attemptCount: { type: Number, min: 0, default: 0 },
+    attemptHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
     claimedBy: { type: String, default: null },
     claimedAt: { type: Date, default: null },
     claimGeneration: { type: Number, min: 0, default: 0 },
