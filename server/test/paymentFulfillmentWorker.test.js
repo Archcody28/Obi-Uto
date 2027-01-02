@@ -1,0 +1,78 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const createPaymentFulfillmentWorker = require("../src/services/paymentFulfillmentWorker");
+
+function fixture({ attemptCount = 0, effectExists = false, fulfillError = null } = {}) {
+  const now = new Date("2027-01-02T10:00:00.000Z");
+  const record = {
+    _id: "fulfillment-1", paymentId: "payment-1", paymentType: "coins", status: "pending",
+    manualReview: false, attemptCount, claimGeneration: 0, createdAt: now,
+  };
+  const PaymentFulfillment = {
+    async findOne() { return { lean: async () => ({ ...record }) }; },
+    async findById() { return { lean: async () => ({ ...record }) }; },
+    async findOneAndUpdate(filter, update) {
+      if (record.manualReview || record.attemptCount >= 3) return null;
+      const eligible = record.status === "pending" || (record.status === "failed" && record.nextAttemptAt <= now) || (record.status === "in_progress" && record.leaseExpiresAt <= now);
+      if (!eligible) return null;
+      Object.assign(record, update.$set);
+      record.claimGeneration += update.$inc.claimGeneration;
+      record.attemptCount += update.$inc.attemptCount;
+      record.attemptHistory = [...(record.attemptHistory || []), update.$push.attemptHistory];
+      return { ...record };
+    },
+    async updateOne(filter, update) {
+      if (record.status === filter.status && record.claimGeneration === filter.claimGeneration && record.claimedBy === filter.claimedBy) {
+        Object.assign(record, update.$set);
+        record.attemptHistory = [...(record.attemptHistory || []), update.$push.attemptHistory];
+      }
+      return { matchedCount: 1 };
+    },
+    async updateMany() { return { modifiedCount: 0 }; },
+  };
+  const Payment = { async findById() { return { _id: "payment-1" }; } };
+  const PaymentEffect = { async exists() { return effectExists; } };
+  const worker = createPaymentFulfillmentWorker({
+    Payment, PaymentEffect, PaymentFulfillment, workerId: "worker-test",
+    clock: () => new Date(now),
+    fulfillPayment: async (_payment, options) => {
+      if (fulfillError) throw fulfillError;
+      assert.equal(options.fulfillmentClaim.claimGeneration, 1);
+      Object.assign(record, { status: "completed", completedAt: now });
+      return { message: "Coins credited" };
+    },
+  });
+  return { worker, record, now };
+}
+
+test("worker claims and completes a queued item with a fenced generation", async () => {
+  const { worker, record } = fixture();
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "completed");
+  assert.equal(record.status, "completed");
+  assert.equal(record.attemptCount, 1);
+  assert.equal(record.claimGeneration, 1);
+});
+
+test("worker schedules a fixed ten-minute retry only when no effect ledger exists", async () => {
+  const { worker, record, now } = fixture({ fulfillError: new Error("transaction aborted") });
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "failed");
+  assert.equal(record.manualReview, false);
+  assert.equal(record.nextAttemptAt.getTime() - now.getTime(), 600000);
+});
+
+test("worker sends uncertain outcomes directly to manual review", async () => {
+  const { worker, record } = fixture({ effectExists: true, fulfillError: new Error("commit outcome uncertain") });
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "manual_review");
+  assert.equal(record.manualReview, true);
+});
+
+test("third failed safe attempt requires manual review", async () => {
+  const { worker, record } = fixture({ attemptCount: 2, fulfillError: new Error("transaction aborted") });
+  const result = await worker.processPayment("payment-1");
+  assert.equal(result.status, "manual_review");
+  assert.equal(record.attemptCount, 3);
+  assert.equal(record.manualReview, true);
+});
