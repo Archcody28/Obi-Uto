@@ -5,7 +5,8 @@ function classifyPaymentFulfillmentEvidence({ payment, workItem, ledger, walletM
 
   let financialEffectState = "missing";
   if (workItem.paymentType === "coins") {
-    financialEffectState = walletMarker ? "satisfied" : "missing";
+    if (ledger && ledger.effectType === expectedEffectType) financialEffectState = "satisfied";
+    else if (ledger || walletMarker) financialEffectState = "uncertain";
   } else if (subscription) {
     const matches = !subscription.multiple &&
       String(subscription.userId) === String(payment.userId) &&
