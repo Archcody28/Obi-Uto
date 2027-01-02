@@ -166,6 +166,27 @@ async function migrate() {
 
     // Stage 2 idempotency indexes. Each step is independently resumable:
     // rerunning verifies an existing exact index instead of replacing it.
+    const walletsInfo = await db.listCollections({ name: "usercoinwallets" }).next();
+    if (!walletsInfo) await db.createCollection("usercoinwallets");
+    const wallets = db.collection("usercoinwallets");
+    const duplicateWalletUsers = await wallets.aggregate([
+      { $match: { userId: { $exists: true, $ne: null } } },
+      { $group: { _id: "$userId", count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $limit: 10 },
+    ]).toArray();
+    if (duplicateWalletUsers.length) {
+      throw new Error("Duplicate wallet userId values exist; resolve manually before migration.");
+    }
+    const walletIndexes = await wallets.listIndexes().toArray();
+    const walletIndex = walletIndexes.find((index) => index.name === "uniq_wallet_user");
+    if (walletIndex && (!walletIndex.unique || JSON.stringify(walletIndex.key) !== JSON.stringify({ userId: 1 }))) {
+      throw new Error("uniq_wallet_user exists with an unexpected definition.");
+    }
+    if (!walletIndex) {
+      await wallets.createIndex({ userId: 1 }, { unique: true, name: "uniq_wallet_user" });
+    }
+
     const subscriptionsInfo = await db.listCollections({ name: "usersubscriptions" }).next();
     if (!subscriptionsInfo) await db.createCollection("usersubscriptions");
     const subscriptions = db.collection("usersubscriptions");
