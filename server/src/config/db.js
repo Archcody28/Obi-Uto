@@ -143,6 +143,20 @@ async function verifyPaymentStage1DatabaseContract() {
       "Payment Stage 1 database contract missing or invalid: Payment collection validator is not verified. API startup is blocked."
     );
   }
+  const fulfillmentInfo = await db.listCollections({ name: "paymentfulfillments" }, { nameOnly: false }).next();
+  if (!fulfillmentInfo) throw new Error("PaymentFulfillment database contract missing: run the controlled fulfillment migration before starting the API.");
+  const fulfillmentIndexes = await db.collection("paymentfulfillments").listIndexes().toArray();
+  const requiredFulfillmentIndexes = [
+    ["uniq_payment_fulfillment_payment", { paymentId: 1 }, true],
+    ["uniq_payment_fulfillment_operation", { operationId: 1 }, true],
+    ["idx_payment_fulfillment_status_lease", { status: 1, leaseExpiresAt: 1 }, false],
+    ["idx_payment_fulfillment_status_retry", { status: 1, nextAttemptAt: 1 }, false],
+  ];
+  for (const [name, key, unique] of requiredFulfillmentIndexes) {
+    if (!fulfillmentIndexes.some((index) => index.name === name && Boolean(index.unique) === unique && JSON.stringify(index.key) === JSON.stringify(key))) {
+      throw new Error(`PaymentFulfillment database contract missing or invalid: ${name}. API startup is blocked.`);
+    }
+  }
 }
 
 const connectDB = async () => {
