@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const PaymentFulfillment = require("../src/models/PaymentFulfillment");
+const UserCoinWallet = require("../src/models/UserCoinWallet");
 
 test("PaymentFulfillment schema compiles with the required identity and snapshot fields", () => {
   for (const field of ["paymentId", "operationId", "paymentType", "amount", "currency", "coinsPurchased", "planId", "reference"]) {
@@ -62,4 +63,13 @@ test("PaymentFulfillment declares full unique paymentId and operationId indexes"
   assert.equal(paymentIndex[1].partialFilterExpression, undefined);
   assert.ok(operationIndex);
   assert.equal(operationIndex[1].unique, true);
+});
+
+test("UserCoinWallet exposes stable appliedCreditOperations markers without runtime behavior", () => {
+  const path = UserCoinWallet.schema.path("appliedCreditOperations");
+  assert.ok(path);
+  assert.equal(path.instance, "Array");
+  assert.equal(path.caster.instance, "ObjectId");
+  const wallet = new UserCoinWallet({ userId: new mongoose.Types.ObjectId() });
+  assert.deepEqual(wallet.appliedCreditOperations, []);
 });
