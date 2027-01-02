@@ -30,7 +30,8 @@ const createPaymentFulfillmentService = require("../services/paymentFulfillmentS
 const fulfillPayment = createPaymentFulfillmentService({
   mongoose: require("mongoose"), Payment, PaymentEffect, PaymentFulfillment, PurchaseIntent,
   UserSubscription, SubscriptionPlan, UserCoinWallet, User,
-});const createPaymentFulfillmentWorker = require("../services/paymentFulfillmentWorker");
+});
+const createPaymentFulfillmentWorker = require("../services/paymentFulfillmentWorker");
 const paymentFulfillmentWorker = createPaymentFulfillmentWorker({
   Payment,
   PaymentEffect,
