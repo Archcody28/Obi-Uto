@@ -169,6 +169,10 @@ async function migrate() {
     const walletsInfo = await db.listCollections({ name: "usercoinwallets" }).next();
     if (!walletsInfo) await db.createCollection("usercoinwallets");
     const wallets = db.collection("usercoinwallets");
+    const walletWithoutUser = await wallets.findOne({ $or: [{ userId: { $exists: false } }, { userId: null }] });
+    if (walletWithoutUser) {
+      throw new Error("Wallet records without userId exist; resolve them manually before migration.");
+    }
     const duplicateWalletUsers = await wallets.aggregate([
       { $match: { userId: { $exists: true, $ne: null } } },
       { $group: { _id: "$userId", count: { $sum: 1 } } },
