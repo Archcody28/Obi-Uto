@@ -1,4 +1,6 @@
 const crypto = require("crypto");
+const parsePaystackWebhookEvent = require("../services/parsePaystackWebhookEvent");
+
 const Payment =
   require("../models/Payment");
 
@@ -272,7 +274,12 @@ exports.handleWebhook =
           });
       }
 
-      const event = req.body;
+      let event;
+      try {
+        event = parsePaystackWebhookEvent(req.body);
+      } catch (_error) {
+        return res.status(400).json({ error: "Invalid webhook payload" });
+      }
 
       // Only process successful charge events
       if (

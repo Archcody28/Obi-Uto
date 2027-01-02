@@ -1,0 +1,28 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const parsePaystackWebhookEvent = require("../src/services/parsePaystackWebhookEvent");
+
+test("parses Paystack JSON from the raw Buffer supplied by express.raw", () => {
+  const raw = Buffer.from(JSON.stringify({
+    event: "charge.success",
+    data: { reference: "uto_test_123", status: "success", amount: 250000 },
+  }));
+  const event = parsePaystackWebhookEvent(raw);
+  assert.equal(event.event, "charge.success");
+  assert.equal(event.data.reference, "uto_test_123");
+  assert.equal(event.data.amount, 250000);
+});
+
+test("rejects malformed raw webhook JSON", () => {
+  assert.throws(() => parsePaystackWebhookEvent(Buffer.from("{invalid")));
+});
+
+test("rejects non-object webhook JSON", () => {
+  assert.throws(() => parsePaystackWebhookEvent(Buffer.from("[]")));
+  assert.throws(() => parsePaystackWebhookEvent(null));
+});
+
+test("accepts an already parsed object for isolated controller integrations", () => {
+  const event = { event: "charge.success", data: { reference: "ref" } };
+  assert.equal(parsePaystackWebhookEvent(event), event);
+});
