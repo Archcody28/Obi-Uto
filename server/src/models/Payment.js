@@ -4,6 +4,7 @@ const schema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     subscriptionId: { type: mongoose.Schema.Types.ObjectId },
+    purchaseIntentId: { type: mongoose.Schema.Types.ObjectId, ref: "PurchaseIntent", immutable: true },
     amount: Number,
     reference: { type: String, unique: true },
     requestId: { type: String, trim: true },
@@ -34,6 +35,7 @@ schema.index(
     name: "uniq_payment_request_user_type",
   }
 );
+schema.index({ purchaseIntentId: 1 }, { unique: true, sparse: true, name: "uniq_payment_purchase_intent" });
 schema.index({ status: 1 }, { name: "idx_payment_status" });
 schema.index({ status: 1, _id: 1 }, { name: "idx_payment_status_id" });
 

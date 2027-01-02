@@ -27,12 +27,14 @@ const fulfillPayment = createPaymentFulfillmentService({
   UserSubscription, SubscriptionPlan, UserCoinWallet, User,
 });
 
+const PurchaseIntent = require("../models/PurchaseIntent");
 const createPaymentInitializationService = require(
   "../services/paymentInitializationService"
 );
 
 const createAndInitializePayment = createPaymentInitializationService({
   Payment,
+  PurchaseIntent,
   initializePayment,
 });
 

@@ -81,6 +81,22 @@ async function verifyPaymentStage1DatabaseContract() {
   if (!effects.some((i) => i.name === "uniq_payment_effect" && i.unique === true && JSON.stringify(i.key) === JSON.stringify({ paymentId: 1, effectType: 1 }))) throw new Error("Payment fulfillment contract missing: payment effect uniqueness index.");
   if (!wallets.some((i) => i.unique === true && JSON.stringify(i.key) === JSON.stringify({ userId: 1 }))) throw new Error("Payment fulfillment contract missing: wallet user uniqueness index.");
 
+  const intentInfo = await db.listCollections({ name: "purchaseintents" }, { nameOnly: false }).next();
+  if (!intentInfo) {
+    throw new Error("PurchaseIntent database contract missing: run the controlled PurchaseIntent migration before starting the API.");
+  }
+  const intentIndexes = await db.collection("purchaseintents").listIndexes().toArray();
+  const requestIntentIndex = intentIndexes.find((index) => index.name === "uniq_purchase_intent_request");
+  const paymentIntentIndex = intentIndexes.find((index) => index.name === "uniq_purchase_intent_payment");
+  if (
+    !requestIntentIndex || requestIntentIndex.unique !== true ||
+    JSON.stringify(requestIntentIndex.key) !== JSON.stringify({ userId: 1, paymentType: 1, requestId: 1 }) ||
+    !paymentIntentIndex || paymentIntentIndex.unique !== true ||
+    JSON.stringify(paymentIntentIndex.key) !== JSON.stringify({ paymentId: 1 })
+  ) {
+    throw new Error("PurchaseIntent database contract missing or invalid: required unique indexes are not verified.");
+  }
+
   const paymentSchema = findPaymentJsonSchema(
     collectionInfo.options?.validator
   );

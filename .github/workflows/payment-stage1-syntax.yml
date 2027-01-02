@@ -56,6 +56,7 @@ jobs:
           node --check src/models/Payment.js
           node --check src/models/PaymentEffect.js
           node --check src/models/PaymentFulfillment.js
+          node --check src/models/PurchaseIntent.js
           node --check src/models/UserSubscription.js
           node --check src/models/UserCoinWallet.js
           node --check src/services/paymentFulfillmentService.js
@@ -66,6 +67,9 @@ jobs:
           node --check test/paymentFulfillmentSchemaMigration.integration.test.js
           node --check scripts/migrate_payment_stage1.js
           node --check scripts/migrate_payment_fulfillment_schema.js
+          node --check scripts/migrate_purchase_intent_schema.js
+          node --check test/purchaseIntentSchema.test.js
+          node --check test/purchaseIntentMigration.integration.test.js
           node --check src/services/paystackService.js
           node --check src/controllers/paymentController.js
           node --check src/config/db.js
