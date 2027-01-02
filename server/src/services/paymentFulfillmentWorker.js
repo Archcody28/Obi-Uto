@@ -1,0 +1,91 @@
+function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, fulfillPayment, workerId, leaseMs = 120000, clock = () => new Date() }) {
+  if (!Payment || !PaymentFulfillment || typeof fulfillPayment !== "function") {
+    throw new Error("Payment, PaymentFulfillment and fulfillPayment dependencies are required.");
+  }
+  if (!workerId || typeof workerId !== "string") throw new Error("A stable workerId is required.");
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000) throw new Error("leaseMs must be at least 1000 milliseconds.");
+
+  async function claim(filter) {
+    const now = clock();
+    return PaymentFulfillment.findOneAndUpdate(
+      {
+        ...filter,
+        manualReview: { $ne: true },
+        $or: [
+          { status: "pending" },
+          { status: "in_progress", leaseExpiresAt: { $lte: now } },
+        ],
+      },
+      {
+        $set: {
+          status: "in_progress",
+          claimedBy: workerId,
+          claimedAt: now,
+          leaseExpiresAt: new Date(now.getTime() + leaseMs),
+          lastOutcome: "attempt_started",
+        },
+        $inc: { claimGeneration: 1, attemptCount: 1 },
+        $push: { attemptHistory: { event: "attempt_started", at: now, workerId } },
+      },
+      { new: true, sort: { createdAt: 1, _id: 1 } }
+    );
+  }
+
+  async function processClaimed(workItem) {
+    const claimToken = { claimGeneration: workItem.claimGeneration, claimedBy: workerId };
+    try {
+      const payment = await Payment.findById(workItem.paymentId);
+      if (!payment) throw new Error("Payment record is missing for durable fulfillment work item.");
+      const result = await fulfillPayment(payment, { fulfillmentClaim: claimToken });
+      const current = await PaymentFulfillment.findById(workItem._id).lean();
+      if (!current || current.status !== "completed" || current.claimGeneration !== claimToken.claimGeneration) {
+        throw new Error("Fulfillment transaction returned without a matching completed claim generation.");
+      }
+      return { status: "completed", paymentId: workItem.paymentId, result };
+    } catch (error) {
+      const now = clock();
+      await PaymentFulfillment.updateOne(
+        { _id: workItem._id, status: "in_progress", claimGeneration: claimToken.claimGeneration, claimedBy: workerId },
+        {
+          $set: {
+            status: "manual_review",
+            manualReview: true,
+            lastOutcome: "worker_exception_uncertain",
+            failureReason: String(error?.message || "Unknown fulfillment worker error").slice(0, 1000),
+            leaseExpiresAt: null,
+          },
+          $push: { attemptHistory: { event: "manual_review_required", at: now, workerId, reason: String(error?.message || "Unknown error").slice(0, 1000) } },
+        }
+      );
+      const latest = await PaymentFulfillment.findById(workItem._id).lean();
+      if (latest?.status === "completed") {
+        return { status: "completed", paymentId: workItem.paymentId, recoveredAfterCommit: true };
+      }
+      return { status: "manual_review", paymentId: workItem.paymentId, error: error?.message || "Fulfillment failed" };
+    }
+  }
+
+  async function processPayment(paymentId) {
+    if (!paymentId) throw new Error("paymentId is required.");
+    const current = await PaymentFulfillment.findOne({ paymentId }).lean();
+    if (!current) throw new Error("Durable PaymentFulfillment work item does not exist.");
+    if (current.status === "completed") return { status: "completed", paymentId };
+    if (current.status === "manual_review" || current.manualReview) return { status: "manual_review", paymentId };
+    const workItem = await claim({ _id: current._id });
+    if (!workItem) {
+      const latest = await PaymentFulfillment.findById(current._id).lean();
+      return { status: latest?.status || "busy", paymentId };
+    }
+    return processClaimed(workItem);
+  }
+
+  async function processNext() {
+    const workItem = await claim({});
+    if (!workItem) return null;
+    return processClaimed(workItem);
+  }
+
+  return { processPayment, processNext };
+}
+
+module.exports = createPaymentFulfillmentWorker;
