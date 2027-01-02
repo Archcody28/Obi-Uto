@@ -16,6 +16,15 @@ function createPaymentFulfillmentService({ mongoose, Payment, PaymentEffect, Pay
               { $set: { status: "completed", statusUpdatedAt: new Date() } },
               { session }
             );
+          }          if (PaymentFulfillment) {
+            const fulfillmentUpdate = await PaymentFulfillment.updateOne(
+              { paymentId: payment._id, status: { $in: ["pending", "claimed", "in_progress", "completed"] } },
+              { $set: { status: "completed", completedAt: new Date(), lastOutcome: "effect_already_committed", failureReason: null, leaseExpiresAt: null } },
+              { session }
+            );
+            if (fulfillmentUpdate.matchedCount !== 1) {
+              throw new Error("Durable PaymentFulfillment work item is missing or not eligible; replay transaction aborted.");
+            }
           }
           result = { message: payment.paymentType === "coins" ? "Coins already credited" : "Subscription already activated" };
           return;
