@@ -11,6 +11,19 @@ on:
 jobs:
   backend-syntax:
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+        command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    env:
+      PAYMENT_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +32,18 @@ jobs:
       - name: Install backend dependencies
         working-directory: server
         run: npm ci
+      - name: Initialize MongoDB replica set
+        run: mongosh "mongodb://127.0.0.1:27017/admin" --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+      - name: Wait for MongoDB replica-set primary
+        run: |
+          for attempt in $(seq 1 30); do
+            if mongosh "mongodb://127.0.0.1:27017/admin?replicaSet=rs0" --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MongoDB replica set did not elect a primary" >&2
+          exit 1
       - name: Run Payment Stage 1 tests
         working-directory: server
         run: npm run test:payment-stage1
