@@ -40,6 +40,7 @@ const helmet = require("helmet");
 const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
+const { startPaymentFulfillmentJob, stopPaymentFulfillmentJob } = require("./jobs/paymentFulfillmentJob");
 
 // Rate limiting middleware
 const {
@@ -316,6 +317,7 @@ initializeSocket(server);
 
 databaseReady
   .then(() => {
+    startPaymentFulfillmentJob();
     server.listen(
       PORT,
       () => {
@@ -332,6 +334,7 @@ databaseReady
 
 // Graceful shutdown
 function shutdown(signal) {
+  stopPaymentFulfillmentJob();
   console.log(
     `${signal} received. Shutting down gracefully...`
   );
