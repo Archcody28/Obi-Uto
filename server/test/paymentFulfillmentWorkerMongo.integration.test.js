@@ -13,7 +13,7 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
     const WorkerState = connection.model("PaymentFulfillmentWorkerState", WorkerStateSchema);
     await WorkerState.create({ _id: "global", activeRetryClaims: [], retryAttemptTimestamps: [] });
     const records = Array.from({ length: 7 }, (_, index) => ({
-      _id: `fulfillment-${index}`, paymentId: `payment-${index}`, paymentType: "coins",
+      _id: `fulfillment-${index}`, paymentId: `payment-${index}`, operationId: `operation-${index}`, paymentType: "coins",
       status: "in_progress", manualReview: false, attemptCount: 1, claimGeneration: 0,
       leaseExpiresAt: new Date(Date.now() - 1000), createdAt: new Date(),
     }));
@@ -37,10 +37,12 @@ test("global retry limiter enforces five concurrent retry claims atomically", as
       },
       async updateMany() { return { modifiedCount: 0 }; },
     };
-    const Payment = { async findById(id) { return { _id: id }; } };
+    const Payment = { async findById(id) { return { _id: id, userId: "user-1" }; } };
+    const UserCoinWallet = { async findOne() { return null; } };
+    const UserSubscription = { async findOne() { return null; } };
     const PaymentEffect = { async exists() { return false; } };
     const worker = createPaymentFulfillmentWorker({
-      Payment, PaymentEffect, PaymentFulfillment, WorkerState, workerId: "limiter-test",
+      Payment, PaymentEffect, PaymentFulfillment, WorkerState, UserCoinWallet, UserSubscription, workerId: "limiter-test",
       fulfillPayment: async (payment, options) => {
         const item = records.find((candidate) => candidate.paymentId === payment._id);
         item.status = "completed";
