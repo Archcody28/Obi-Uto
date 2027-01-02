@@ -334,12 +334,11 @@ exports.handleWebhook =
           error: "Payment amount requires investigation",
         });
       }
+      // Persist the verified event as durable work, then acknowledge quickly.
+      // The scheduled worker applies the financial effect asynchronously; this
+      // keeps Paystack delivery inside its webhook response deadline.
       await enqueueVerifiedPayment(payment);
-      const processed = await paymentFulfillmentWorker.processPayment(payment._id, { gateway: "paystack-webhook" });
-      if (processed.status !== "completed") {
-        return res.status(503).json({ received: false, retryable: true, error: "Payment fulfillment is queued for controlled recovery" });
-      }
-      return res.status(200).json({ received: true });
+      return res.status(200).json({ received: true, queued: true });
     } catch (err) {
       console.log(
         "Webhook error:",
