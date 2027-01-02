@@ -1,9 +1,9 @@
-function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, fulfillPayment, workerId, leaseMs = 120000, clock = () => new Date() }) {
-  if (!Payment || !PaymentFulfillment || typeof fulfillPayment !== "function") {
+function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfillment, fulfillPayment, workerId, leaseMs = 600000, clock = () => new Date() }) {
+  if (!Payment || !PaymentEffect || !PaymentFulfillment || typeof fulfillPayment !== "function") {
     throw new Error("Payment, PaymentFulfillment and fulfillPayment dependencies are required.");
   }
   if (!workerId || typeof workerId !== "string") throw new Error("A stable workerId is required.");
-  if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000) throw new Error("leaseMs must be at least 1000 milliseconds.");
+  if (leaseMs !== 600000) throw new Error("The approved recovery interval is fixed at 10 minutes.");
 
   async function claim(filter) {
     const now = clock();
@@ -11,8 +11,10 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       {
         ...filter,
         manualReview: { $ne: true },
+        attemptCount: { $lt: 3 },
         $or: [
           { status: "pending" },
+          { status: "failed", nextAttemptAt: { $lte: now } },
           { status: "in_progress", leaseExpiresAt: { $lte: now } },
         ],
       },
@@ -23,6 +25,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
           claimedAt: now,
           leaseExpiresAt: new Date(now.getTime() + leaseMs),
           lastOutcome: "attempt_started",
+          nextAttemptAt: null,
         },
         $inc: { claimGeneration: 1, attemptCount: 1 },
         $push: { attemptHistory: { event: "attempt_started", at: now, workerId } },
@@ -31,12 +34,12 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     );
   }
 
-  async function processClaimed(workItem) {
+  async function processClaimed(workItem, fulfillmentOptions = {}) {
     const claimToken = { claimGeneration: workItem.claimGeneration, claimedBy: workerId };
     try {
       const payment = await Payment.findById(workItem.paymentId);
       if (!payment) throw new Error("Payment record is missing for durable fulfillment work item.");
-      const result = await fulfillPayment(payment, { fulfillmentClaim: claimToken });
+      const result = await fulfillPayment(payment, { ...fulfillmentOptions, fulfillmentClaim: claimToken });
       const current = await PaymentFulfillment.findById(workItem._id).lean();
       if (!current || current.status !== "completed" || current.claimGeneration !== claimToken.claimGeneration) {
         throw new Error("Fulfillment transaction returned without a matching completed claim generation.");
@@ -65,7 +68,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
     }
   }
 
-  async function processPayment(paymentId) {
+  async function processPayment(paymentId, fulfillmentOptions = {}) {
     if (!paymentId) throw new Error("paymentId is required.");
     const current = await PaymentFulfillment.findOne({ paymentId }).lean();
     if (!current) throw new Error("Durable PaymentFulfillment work item does not exist.");
@@ -76,7 +79,7 @@ function createPaymentFulfillmentWorker({ Payment, PaymentEffect, PaymentFulfill
       const latest = await PaymentFulfillment.findById(current._id).lean();
       return { status: latest?.status || "busy", paymentId };
     }
-    return processClaimed(workItem);
+    return processClaimed(workItem, fulfillmentOptions);
   }
 
   async function processNext() {
